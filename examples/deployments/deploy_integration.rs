@@ -7,6 +7,6 @@ async fn main() {
     let app_id = std::env::args()
         .nth(1)
         .expect("usage: cargo run --example NAME -- <app_id>");
-    let deploy = client.app(&app_id).current_deploy().await.unwrap();
-    println!("{deploy:#?}");
+    let integration = client.app(&app_id).deploy_integration().await.unwrap();
+    println!("{integration:#?}");
 }

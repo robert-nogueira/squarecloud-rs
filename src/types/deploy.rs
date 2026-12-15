@@ -24,10 +24,10 @@ pub struct DeployFiles {
 
 /// Metadata for a single deployment event.
 ///
-/// Returned by
-/// [`AppResource::current_deploy`](crate::resources::AppResource::current_deploy)
-/// and as part of the list from
-/// [`AppResource::list_deploys`](crate::resources::AppResource::list_deploys).
+/// Returned as part of the list from
+/// [`AppResource::list_deploys`](crate::resources::AppResource::list_deploys),
+/// and by the deprecated
+/// [`AppResource::current_deploy`](crate::resources::AppResource::current_deploy).
 ///
 /// All fields except `branch` and `files` may be absent depending on the
 /// endpoint and deployment state.
@@ -45,4 +45,67 @@ pub struct Deploy {
     pub branch: Option<String>,
     /// Files changed. Present only on `commit`-state events.
     pub files: Option<DeployFiles>,
+}
+
+/// The deployment history as the API sends it: one list of events per
+/// deployment. A flat list of events, the shape earlier releases expected,
+/// is accepted too.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum DeployHistory {
+    Grouped(Vec<Vec<Deploy>>),
+    Flat(Vec<Deploy>),
+}
+
+impl DeployHistory {
+    /// Every event, most recent first. The API lists each deployment's
+    /// events oldest first; events without a date go last.
+    pub(crate) fn into_events(self) -> Vec<Deploy> {
+        let mut events = match self {
+            Self::Grouped(deploys) => deploys.into_iter().flatten().collect(),
+            Self::Flat(events) => events,
+        };
+        events.sort_by_key(|event| std::cmp::Reverse(event.date));
+        events
+    }
+}
+
+/// The GitHub App repository linked to an application.
+///
+/// Part of [`DeployIntegration`]. Each field is `None` when the API does not
+/// know it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct GithubAppLink {
+    /// The repository's GitHub ID.
+    pub id: Option<u64>,
+    /// The repository's full name (e.g. `"octocat/hello-world"`).
+    pub name: Option<String>,
+    /// The branch that deploys.
+    pub branch: Option<String>,
+}
+
+/// How an application deploys from Git.
+///
+/// Returned by
+/// [`AppResource::deploy_integration`](crate::resources::AppResource::deploy_integration).
+/// Both fields are `None` when no integration is set up.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct DeployIntegration {
+    /// The linked GitHub App repository, if any.
+    #[serde(default, deserialize_with = "linked_app")]
+    pub app: Option<GithubAppLink>,
+    /// The deploy webhook URL, if one is set.
+    pub webhook: Option<String>,
+}
+
+/// The API sends `app` with every field `null` when no repository is
+/// linked; that reads as `None`.
+fn linked_app<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<GithubAppLink>, D::Error> {
+    Ok(Option::<GithubAppLink>::deserialize(d)?.filter(|app| {
+        app.id.is_some() || app.name.is_some() || app.branch.is_some()
+    }))
 }

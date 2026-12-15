@@ -7,7 +7,7 @@ use crate::{
         ApiResponse, NoData,
         errors::{ApiError, DeployErrorCode},
     },
-    types::Deploy,
+    types::{Deploy, DeployHistory, DeployIntegration},
 };
 
 use super::AppResource;
@@ -19,9 +19,29 @@ impl AppResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
+    #[deprecated(
+        since = "0.5.3",
+        note = "the API answers this route with the Git integration, which `Deploy` cannot hold, so every field is `None`; use `deploy_integration`"
+    )]
     pub async fn current_deploy(
         &self,
     ) -> Result<Deploy, ApiError<DeployErrorCode>> {
+        self.client
+            .request_endpoint(Endpoint::get_current_app_deploy(&self.id))
+            .await?
+            .into_result_t()
+    }
+
+    /// Returns how the application deploys from Git: the linked GitHub App
+    /// repository and the deploy webhook URL, each `None` when not set up.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] on an API-level error.
+    pub async fn deploy_integration(
+        &self,
+    ) -> Result<DeployIntegration, ApiError<DeployErrorCode>> {
         self.client
             .request_endpoint(Endpoint::get_current_app_deploy(&self.id))
             .await?
@@ -38,10 +58,12 @@ impl AppResource {
     pub async fn list_deploys(
         &self,
     ) -> Result<Vec<Deploy>, ApiError<DeployErrorCode>> {
-        self.client
+        let history: DeployHistory = self
+            .client
             .request_endpoint(Endpoint::list_app_deploys(&self.id))
             .await?
-            .into_result_t()
+            .into_result_t()?;
+        Ok(history.into_events())
     }
 
     /// Registers a webhook integration for deployment events.

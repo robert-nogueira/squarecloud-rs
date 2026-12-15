@@ -158,8 +158,8 @@ name = "restore_snapshot"
 path = "examples/snapshots/restore_snapshot.rs"
 
 [[example]]
-name = "current_deploy"
-path = "examples/deployments/current_deploy.rs"
+name = "deploy_integration"
+path = "examples/deployments/deploy_integration.rs"
 
 [[example]]
 name = "list_deploys"

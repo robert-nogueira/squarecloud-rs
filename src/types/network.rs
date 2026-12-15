@@ -7,7 +7,7 @@ use serde_json::Value;
 /// Error counts broken down by HTTP class (4xx / 5xx).
 ///
 /// Part of [`NetworkErrorSummary`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NetworkErrorByClass {
     /// Number of 4xx client errors. Present only when `include_4xx` was
     /// set on the request.
@@ -21,7 +21,7 @@ pub struct NetworkErrorByClass {
 /// High-level totals for edge errors in the analysis window.
 ///
 /// Part of [`NetworkErrors`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct NetworkErrorSummary {
     /// Total error count across all classes.
     pub total: u64,
@@ -37,7 +37,9 @@ pub struct NetworkErrorSummary {
 pub struct NetworkErrorByStatus {
     /// The HTTP status code.
     pub status: u16,
-    /// Number of requests that received this status code.
+    /// Number of requests that received this status code. The API sends
+    /// it as `requests`.
+    #[serde(alias = "requests")]
     pub total: u64,
 }
 
@@ -62,12 +64,47 @@ pub struct NetworkErrorTimeseries {
 pub struct NetworkErrorPath {
     /// The request URI path.
     pub path: String,
-    /// The HTTP method used (e.g. `"GET"`).
+    /// The HTTP method used (e.g. `"GET"`). Empty when the API has none.
+    #[serde(default, deserialize_with = "super::lenient::string_or_empty")]
     pub method: String,
     /// Total errors on this path.
     pub total: u64,
-    /// Breakdown by individual status code.
+    /// Breakdown by individual status code, ordered by status. The API
+    /// sends it as a map from status code to count.
+    #[serde(default, deserialize_with = "status_counts")]
     pub by_status: Vec<NetworkErrorByStatus>,
+}
+
+/// Reads `{"502": 412}` into a list ordered by status, and also the list
+/// shape this crate serializes to.
+fn status_counts<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<NetworkErrorByStatus>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Wire {
+        List(Vec<NetworkErrorByStatus>),
+        Map(HashMap<String, u64>),
+    }
+
+    let mut counts = match Wire::deserialize(d)? {
+        Wire::List(list) => return Ok(list),
+        Wire::Map(map) => map
+            .into_iter()
+            .map(|(status, total)| {
+                status
+                    .parse()
+                    .map(|status| NetworkErrorByStatus { status, total })
+                    .map_err(|_| {
+                        serde::de::Error::custom(format!(
+                            "invalid status code `{status}`"
+                        ))
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+    counts.sort_by_key(|c| c.status);
+    Ok(counts)
 }
 
 /// Edge-network error analytics for an application.
@@ -75,8 +112,10 @@ pub struct NetworkErrorPath {
 /// Returned by
 /// [`AppResource::network_errors`](crate::resources::AppResource::network_errors).
 ///
-/// Requires a Pro or Enterprise plan.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Requires a Pro or Enterprise plan. Every field is empty when the window
+/// has no data.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkErrors {
     /// Aggregate totals for the analysis window.
     pub summary: NetworkErrorSummary,
@@ -94,21 +133,27 @@ pub struct NetworkErrors {
 /// Edge and origin latency percentiles in milliseconds.
 ///
 /// Used in [`NetworkPerformanceSummary`] and
-/// [`NetworkPerformanceTimeseries`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// [`NetworkPerformanceTimeseries`]. The API sends fractional milliseconds,
+/// rounded here, and no value for a window without requests, read as 0.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct LatencyPercentiles {
     /// Median (50th percentile) latency in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p50: u32,
     /// 95th percentile latency in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p95: u32,
     /// 99th percentile latency in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p99: u32,
 }
 
 /// Aggregate latency summary for the analysis window.
 ///
 /// Part of [`NetworkPerformance`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkPerformanceSummary {
     /// Edge (CDN) latency percentiles.
     pub edge: LatencyPercentiles,
@@ -121,7 +166,8 @@ pub struct NetworkPerformanceSummary {
 /// Latency data for a single time bucket.
 ///
 /// Part of [`NetworkPerformance::timeseries`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkPerformanceTimeseries {
     /// The UTC timestamp that opens this time bucket.
     pub date: DateTime<Utc>,
@@ -137,14 +183,17 @@ pub struct NetworkPerformanceTimeseries {
 ///
 /// Part of [`NetworkPerformance::countries`]. The `country_code` field
 /// holds the ISO 3166-1 alpha-2 country code (JSON key `"type"`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkPerformanceCountry {
     /// ISO 3166-1 alpha-2 country code.
     #[serde(rename = "type")]
     pub country_code: String,
     /// Median latency for requests from this country in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p50: u32,
     /// 95th percentile latency in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p95: u32,
     /// Number of requests from this country.
     pub requests: u64,
@@ -154,18 +203,23 @@ pub struct NetworkPerformanceCountry {
 ///
 /// Part of [`NetworkPerformance::colos`]. The `colo_id` field holds the
 /// Cloudflare datacenter identifier (JSON key `"type"`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkPerformanceColo {
     /// Cloudflare datacenter identifier (e.g. `"GRU"`).
     #[serde(rename = "type")]
     pub colo_id: String,
-    /// City where the datacenter is located.
+    /// City where the datacenter is located. Empty when unknown.
+    #[serde(deserialize_with = "super::lenient::string_or_empty")]
     pub city: String,
-    /// Country where the datacenter is located.
+    /// Country where the datacenter is located. Empty when unknown.
+    #[serde(deserialize_with = "super::lenient::string_or_empty")]
     pub country: String,
     /// Median latency for requests handled by this colo in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p50: u32,
     /// 95th percentile latency in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p95: u32,
     /// Number of requests handled by this colo.
     pub requests: u64,
@@ -174,13 +228,16 @@ pub struct NetworkPerformanceColo {
 /// Latency statistics for a single high-latency request path.
 ///
 /// Part of [`NetworkPerformance::slowest_paths`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkPerformancePath {
     /// The request URI path.
     pub path: String,
     /// 95th percentile latency for this path in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p95: u32,
     /// 99th percentile latency for this path in milliseconds.
+    #[serde(deserialize_with = "super::lenient::millis")]
     pub p99: u32,
     /// Total number of requests to this path.
     pub requests: u64,
@@ -192,8 +249,10 @@ pub struct NetworkPerformancePath {
 /// [`AppResource::network_performance`](crate::resources::AppResource::network_performance).
 ///
 /// Requires a Pro or Enterprise plan. Rate-limited to 10 requests per
-/// 60 seconds per owner for cache misses.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 60 seconds per owner for cache misses. Every field is empty when the
+/// window has no data.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct NetworkPerformance {
     /// Aggregate latency summary for the analysis window.
     pub summary: NetworkPerformanceSummary,
@@ -213,8 +272,11 @@ pub struct NetworkPerformance {
 /// [`AppResource::network_logs`](crate::resources::AppResource::network_logs).
 ///
 /// Requires a Pro or Enterprise plan. The API retains logs for a maximum of
-/// 7 days.
+/// 7 days. It sends each entry with the fields grouped under `client`,
+/// `request` and `response`; the flat shape this struct serializes to is
+/// accepted too.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "NetworkLogWire")]
 pub struct NetworkLogEntry {
     /// The UTC timestamp of the request.
     pub timestamp: DateTime<Utc>,
@@ -253,6 +315,91 @@ pub struct NetworkLogEntry {
     pub cache: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum NetworkLogWire {
+    Nested {
+        timestamp: DateTime<Utc>,
+        client: NetworkLogClient,
+        request: NetworkLogRequest,
+        response: NetworkLogResponse,
+    },
+    Flat {
+        timestamp: DateTime<Utc>,
+        #[serde(flatten)]
+        client: NetworkLogClient,
+        #[serde(flatten)]
+        request: NetworkLogRequest,
+        #[serde(flatten)]
+        response: NetworkLogResponse,
+    },
+}
+
+#[derive(Deserialize)]
+struct NetworkLogClient {
+    ip: Option<String>,
+    country: Option<String>,
+    location: Option<String>,
+    asn: String,
+    agent: Option<String>,
+    category: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NetworkLogRequest {
+    mitigated: bool,
+    method: String,
+    host: String,
+    path: String,
+    query: Option<String>,
+    protocol: String,
+    referer: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NetworkLogResponse {
+    status: u16,
+    #[serde(rename = "contentType")]
+    content_type: Option<String>,
+    cache: Option<String>,
+}
+
+impl From<NetworkLogWire> for NetworkLogEntry {
+    fn from(wire: NetworkLogWire) -> Self {
+        let (NetworkLogWire::Nested {
+            timestamp,
+            client,
+            request,
+            response,
+        }
+        | NetworkLogWire::Flat {
+            timestamp,
+            client,
+            request,
+            response,
+        }) = wire;
+        Self {
+            timestamp,
+            ip: client.ip,
+            country: client.country,
+            location: client.location,
+            asn: client.asn,
+            agent: client.agent,
+            category: client.category,
+            mitigated: request.mitigated,
+            method: request.method,
+            host: request.host,
+            path: request.path,
+            query: request.query,
+            protocol: request.protocol,
+            referer: request.referer,
+            status: response.status,
+            content_type: response.content_type,
+            cache: response.cache,
+        }
+    }
+}
+
 /// One custom domain and the applications serving it.
 ///
 /// Part of [`LoadBalancers`]. A group with two or more applications is an
@@ -288,4 +435,33 @@ pub struct LoadBalancers {
     /// Custom domains grouped by hostname. Empty when no application has
     /// a custom domain attached.
     pub balancers: Vec<LoadBalancer>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::NetworkErrors;
+
+    #[test]
+    fn network_errors_round_trip_through_the_crates_own_shape() {
+        let errors: NetworkErrors = serde_json::from_value(json!({
+            "top_paths": [{
+                "path": "/",
+                "method": "GET",
+                "total": 3,
+                "by_status": { "504": 1, "502": 2 }
+            }]
+        }))
+        .unwrap();
+        let again: NetworkErrors =
+            serde_json::from_value(serde_json::to_value(&errors).unwrap())
+                .unwrap();
+        let counts: Vec<_> = again.top_paths[0]
+            .by_status
+            .iter()
+            .map(|c| (c.status, c.total))
+            .collect();
+        assert_eq!(counts, [(502, 2), (504, 1)]);
+    }
 }

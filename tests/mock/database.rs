@@ -37,6 +37,34 @@ async fn database_info_returns_info() {
 }
 
 #[tokio::test]
+async fn database_info_without_port_reads_zero() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/databases/db-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "db-123",
+                "name": "my-db",
+                "owner": "user-123",
+                "cluster": "florida-1",
+                "ram": 256,
+                "type": "postgres",
+                "created_at": "2024-01-01T00:00:00Z"
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let info = client
+        .database("db-123")
+        .info()
+        .await
+        .expect("info() should succeed without a port");
+    assert_eq!(info.port, 0);
+}
+
+#[tokio::test]
 async fn database_status_returns_runtime_stats() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))
