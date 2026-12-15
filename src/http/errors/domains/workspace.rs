@@ -53,6 +53,9 @@ pub enum WorkspaceErrorCode {
     KeepCalm,
     /// The request payload exceeds the accepted size.
     PayloadTooLarge,
+    /// `appIds` is not a list of 1 to 20 application IDs, or it was sent
+    /// together with `appId`.
+    InvalidAppIds,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

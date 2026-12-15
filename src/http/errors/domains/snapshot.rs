@@ -82,6 +82,21 @@ pub enum SnapshotErrorCode {
     /// The caller lacks permission for this operation (workspace role
     /// or restricted resource).
     PermissionDenied,
+    /// Square Shield suspended the application for a while; the restore
+    /// was refused before any file changed. Try again later.
+    ContainerTemporarilySuspended,
+    /// The owner's restores for the last 24 hours are used up (as many as
+    /// the plan's daily snapshots, applications and databases counted
+    /// together). Retrying is useless until the window's first restore is
+    /// 24 hours old.
+    DailyRestoresLimitReached,
+    /// The snapshot storage can't be reached right now. The snapshots are
+    /// not affected, and this never means there are none. Retry in about
+    /// 30 seconds.
+    SnapshotsUnavailable,
+    /// The database is being upgraded to a new version, and the request
+    /// changed nothing. Try again in a few minutes.
+    UpgradeInProgress,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

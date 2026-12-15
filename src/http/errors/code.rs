@@ -48,16 +48,19 @@ impl ErrorCode {
     /// later, unchanged: short-term rate limits, and the codes the API
     /// uses for a temporarily busy or unavailable service.
     ///
-    /// Generic failures such as `INTERNAL_SERVER_ERROR` or the `*_FAILED`
-    /// codes are not included, since a retry may repeat a side effect.
+    /// Generic failures such as `INTERNAL_SERVER_ERROR` or `DELETE_FAILED`
+    /// are not included, since a retry may repeat a side effect.
+    /// `READ_FAILED` and `WRITE_FAILED` are: the API documents both as
+    /// safe to retry.
     ///
     /// `RATE_LIMITED` is also what an IP gets after repeated invalid API
     /// keys; retrying with the same key keeps it blocked.
     pub fn is_retryable(&self) -> bool {
         // A code is listed only when some documentation says a route
-        // answers it transiently: the OpenAPI spec, the Blob error
-        // reference (the Blob codes, which the spec does not cover) or the
-        // changelog (UPLOAD_BUSY on POST /v2/apps and its /commit). The
+        // answers it transiently: the OpenAPI spec, the API and Blob error
+        // references or the changelog (UPLOAD_BUSY on POST /v2/apps and its
+        // /commit, no longer sent since 2026-11-19 but kept for older
+        // clusters). The
         // spec's 504 "try again" on the GitHub App deploy route is
         // VALIDATION_TIMEOUT, a route the crate does not implement yet. A
         // code known only by name in the spec's global enum is not listed.
@@ -75,6 +78,10 @@ impl ErrorCode {
                     | "TOO_MANY_CONCURRENT_UPLOADS"
                     | "PRIVATE_STORAGE_UNAVAILABLE"
                     | "PUBLIC_STORAGE_UNAVAILABLE"
+                    | "READ_FAILED"
+                    | "WRITE_FAILED"
+                    | "SNAPSHOTS_UNAVAILABLE"
+                    | "UPGRADE_IN_PROGRESS"
             )
     }
 }
@@ -120,7 +127,7 @@ mod tests {
     use super::ErrorCode;
     use crate::http::errors::{
         AppErrorCode, BlobErrorCode, DatabaseErrorCode, EnvErrorCode,
-        NetworkErrorCode, ServiceErrorCode, SnapshotErrorCode,
+        FileErrorCode, NetworkErrorCode, ServiceErrorCode, SnapshotErrorCode,
         UploadErrorCode,
     };
 
@@ -159,6 +166,12 @@ mod tests {
             BlobErrorCode::TooManyConcurrentUploads.erase(),
             BlobErrorCode::PrivateStorageUnavailable.erase(),
             BlobErrorCode::PublicStorageUnavailable.erase(),
+            FileErrorCode::ReadFailed.erase(),
+            FileErrorCode::WriteFailed.erase(),
+            EnvErrorCode::ReadFailed.erase(),
+            EnvErrorCode::WriteFailed.erase(),
+            SnapshotErrorCode::SnapshotsUnavailable.erase(),
+            DatabaseErrorCode::UpgradeInProgress.erase(),
         ];
         // Only documented for the GitHub App deploy route, which no domain
         // enum covers yet.
@@ -189,6 +202,9 @@ mod tests {
             AppErrorCode::InternalServerError.erase(),
             AppErrorCode::DeleteFailed.erase(),
             SnapshotErrorCode::DailySnapshotsLimitReached.erase(),
+            SnapshotErrorCode::DailyRestoresLimitReached.erase(),
+            SnapshotErrorCode::ContainerTemporarilySuspended.erase(),
+            EnvErrorCode::EnvFileUnparseable.erase(),
         ] {
             assert!(!code.is_retryable(), "{code}");
             assert!(!code.is_rate_limited(), "{code}");

@@ -19,8 +19,10 @@ pub enum EnvErrorCode {
     /// The application is static; static apps don't support environment
     /// variables.
     StaticAppEnvNotSupported,
-    /// The requested content could not be read from the cluster.
+    /// The variables couldn't be read from the application. Try again.
     ReadFailed,
+    /// The variables couldn't be written to the application. Try again.
+    WriteFailed,
     /// Another request is changing this application's environment
     /// variables; try again in a moment.
     EnvBusy,
@@ -49,6 +51,11 @@ pub enum EnvErrorCode {
     /// The caller lacks permission for this operation (workspace role
     /// or restricted resource).
     PermissionDenied,
+    /// A stored variable has a value whose quotes never close, so adding or
+    /// removing variables changed nothing. A full replace
+    /// ([`overwrite_envs`](crate::resources::AppResource::overwrite_envs))
+    /// rewrites it.
+    EnvFileUnparseable,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

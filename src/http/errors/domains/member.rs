@@ -52,6 +52,14 @@ pub enum MemberErrorCode {
     KeepCalm,
     /// The request payload exceeds the accepted size.
     PayloadTooLarge,
+    /// `expires_at` is not a valid date, is not in the future, or is more
+    /// than 365 days ahead.
+    InvalidExpiresAt,
+    /// A field failed validation (e.g. `alerts` is not a boolean).
+    InvalidInput,
+    /// A dashboard session must sign in again before this action. API
+    /// keys never get it.
+    ReauthRequired,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

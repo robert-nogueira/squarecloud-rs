@@ -63,6 +63,12 @@ pub enum UploadErrorCode {
     /// The caller lacks permission for this operation (workspace role
     /// or restricted resource).
     PermissionDenied,
+    /// The path is in a protected directory, or the caller's workspace role
+    /// can't write that file.
+    BlockedPath,
+    /// A snapshot restore is running for this application; wait for it
+    /// to finish.
+    RestoreInProgress,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]
