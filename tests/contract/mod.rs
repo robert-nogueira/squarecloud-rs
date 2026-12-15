@@ -34,11 +34,20 @@ fn normalize(path: &str) -> String {
     out
 }
 
-/// Downloads and returns the full OpenAPI spec.
+/// Downloads and returns the full OpenAPI spec, or reads it from the file
+/// named by `SQUARECLOUD_OPENAPI_SPEC`, which the scheduled workflow
+/// downloads once so a network failure is not reported as spec drift.
 ///
 /// Cloudflare blocks the default reqwest TLS fingerprint with 403, so we
 /// identify as `curl`, a known-good UA that Cloudflare passes through.
 pub async fn fetch_full_spec() -> Value {
+    if let Some(path) = std::env::var_os("SQUARECLOUD_OPENAPI_SPEC") {
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("failed to read {path:?}: {e}"));
+        return serde_json::from_str(&text)
+            .expect("failed to parse OpenAPI spec");
+    }
+
     let client = reqwest::Client::builder()
         .user_agent("curl/8.0.0")
         .build()

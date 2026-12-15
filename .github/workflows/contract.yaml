@@ -1,0 +1,74 @@
+name: Contract
+
+# Checks the crate against the live OpenAPI spec, which SquareCloud changes
+# without notice. It never blocks a merge: a failure opens a `spec-drift`
+# issue, or comments on the one already open.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  contract:
+    name: Contract tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      # Build and download first: a failure in either is not spec drift,
+      # so it fails the run without touching the issue.
+      - name: Build contract tests
+        run: cargo test --locked --features test-utils --test contract --no-run
+      - name: Download the OpenAPI spec
+        run: |
+          curl --fail --silent --show-error --location \
+            --retry 5 --retry-all-errors --retry-delay 10 \
+            --user-agent curl/8.0.0 \
+            --output "$RUNNER_TEMP/openapi.json" \
+            https://api.squarecloud.app/v2/openapi.json
+          echo "SQUARECLOUD_OPENAPI_SPEC=$RUNNER_TEMP/openapi.json" >> "$GITHUB_ENV"
+      - name: Run contract tests
+        id: tests
+        run: |
+          set -o pipefail
+          cargo test --locked --features test-utils --test contract 2>&1 \
+            | tee contract.log
+      - name: Report spec drift
+        if: failure() && steps.tests.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "The contract tests failed against the live OpenAPI spec in $RUN_URL."
+            echo
+            echo '```'
+            # The failures section names each test and what did not match;
+            # without one, the end of the log.
+            failures=$(sed -n '/^failures:$/,$p' contract.log)
+            if [ -z "$failures" ]; then
+              failures=$(tail -c 20000 contract.log)
+            fi
+            printf '%s\n' "$failures" | head -c 60000
+            echo '```'
+          } > body.md
+          gh label create spec-drift --color D93F0B \
+            --description "The live OpenAPI spec no longer matches the crate" \
+            --force
+          open=$(gh issue list --label spec-drift --state open \
+            --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file body.md
+          else
+            gh issue create --label spec-drift --body-file body.md \
+              --title "Contract tests fail against the live OpenAPI spec"
+          fi

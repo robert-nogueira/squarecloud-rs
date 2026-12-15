@@ -47,6 +47,32 @@ cargo fmt --check            # formatting (max 79 chars, see rustfmt.toml)
 cargo clippy -- -D warnings  # lints
 ```
 
+## Scheduled checks
+
+The `Contract` workflow runs `cargo test-contract` every day and can also be
+started by hand from the Actions tab. It needs no credentials: it only
+downloads the public OpenAPI spec. SquareCloud changes the spec without
+notice, so a failure usually means the API moved, not that the crate broke.
+The job then opens an issue labeled `spec-drift`, or comments on the one
+already open. Close it once the crate matches the spec again. A build error
+or a failed download fails the run without touching the issue. Set
+`SQUARECLOUD_OPENAPI_SPEC` to a downloaded copy of the spec to run the
+contract tests against it instead of the live one.
+
+GitHub turns scheduled workflows off after 60 days without activity in the
+repository; turn it back on from the Actions tab if that happens.
+
+## Releases
+
+The `Semver` job runs on `main` and on pull requests to it. It compares the
+public API with the latest version on crates.io and fails when a breaking
+change is not matched by the version in `Cargo.toml`. To run it locally:
+
+```sh
+cargo install cargo-semver-checks --locked
+cargo semver-checks check-release
+```
+
 ## Commit convention
 
 Commits follow `cz-conventional-gitmoji` (enforced by the commit-msg hook):

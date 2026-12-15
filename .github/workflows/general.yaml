@@ -73,6 +73,27 @@ jobs:
             exit 1
           fi
 
+  semver:
+    name: Semver
+    # Only what is about to be released: dev may break the API on its way to
+    # a minor release, before Cargo.toml says so.
+    if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # cargo-semver-checks reads the rustdoc JSON of a range of toolchains,
+      # so the toolchain is pinned with it: bump both together.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.0
+      # The action (v2.91.2) and the tool are pinned, like cargo-deny.
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c
+        with:
+          tool: cargo-semver-checks@0.52.0
+      # Compares with the latest version on crates.io: a break needs a
+      # matching bump in Cargo.toml.
+      - run: cargo semver-checks check-release
+
   doc:
     name: Docs
     runs-on: ubuntu-latest
