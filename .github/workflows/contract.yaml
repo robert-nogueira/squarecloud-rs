@@ -54,9 +54,11 @@ jobs:
             echo '```'
             # The failures section names each test and what did not match;
             # without one, the end of the log.
-            failures=$(sed -n '/^failures:$/,$p' contract.log)
+            # CARGO_TERM_COLOR=always colours the log; the issue gets plain text.
+            sed 's/\x1b\[[0-9;]*m//g' contract.log > plain.log
+            failures=$(sed -n '/^failures:$/,$p' plain.log)
             if [ -z "$failures" ]; then
-              failures=$(tail -c 20000 contract.log)
+              failures=$(tail -c 20000 plain.log)
             fi
             printf '%s\n' "$failures" | head -c 60000
             echo '```'
