@@ -7,7 +7,8 @@ use crate::{http::Client, resources::DatabaseResource};
 ///
 /// Returned as part of a [`Vec`] by
 /// [`DatabaseResource::metrics`](crate::resources::DatabaseResource::metrics).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct DatabaseMetrics {
     /// The UTC timestamp this sample covers.
     pub date: DateTime<Utc>,
@@ -16,6 +17,7 @@ pub struct DatabaseMetrics {
     /// RAM usage as a percentage at this point in time.
     pub ram: f32,
     /// Network byte counts as `[bytes_in, bytes_out]`.
+    #[serde(default, deserialize_with = "super::lenient::pair")]
     pub net: [u64; 2],
 }
 
@@ -52,7 +54,9 @@ pub struct DatabaseInfo {
     /// The database engine type (e.g. `"mongodb"`, `"postgresql"`).
     #[serde(rename = "type")]
     pub db_type: String,
-    /// The network port the database listens on.
+    /// The network port the database listens on. 0 when the API omits it,
+    /// as it does for a workspace member whose role doesn't include it.
+    #[serde(default)]
     pub port: u16,
     /// The UTC timestamp when the database was created.
     pub created_at: DateTime<Utc>,

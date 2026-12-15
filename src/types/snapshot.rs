@@ -88,10 +88,14 @@ pub enum SnapshotOrigin {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotReference {
     /// A pre-signed URL from which the snapshot archive can be downloaded.
+    /// Empty when the API key lacks the `snapshots:read` scope.
+    #[serde(default)]
     pub url: String,
     /// The signed query string of the download URL. It is not the
     /// `version_id` the restore methods take; read that from
     /// [`Snapshot::version_id`](field@Snapshot::version_id) in the listing.
+    /// Empty when the API key lacks the `snapshots:read` scope.
+    #[serde(default)]
     pub key: String,
 }
 

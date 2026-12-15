@@ -6,7 +6,9 @@ use serde_json::{Value, json};
 /// value. For booleans, both false and true. For objects, one base object
 /// with all properties set, plus one extra object per field that has more
 /// than one variant (with that field swapped to its alternate value).
-/// Arrays are always empty. Scalars produce a single item.
+/// Arrays hold a single [`representative_value`] of their items, so item
+/// types are checked without multiplying the variants of the parent. Scalars
+/// produce a single item.
 pub fn generate_json_variants_from_schema(
     schema: &Value,
     schemas: &Value,
@@ -101,7 +103,12 @@ fn generate_json_variants_from_type(
             combinations.into_iter().map(Value::Object).collect()
         }
         "boolean" => vec![json!(false), json!(true)],
-        "array" => vec![Value::Array(vec![])],
+        "array" => vec![Value::Array(
+            schema
+                .get("items")
+                .map(|items| vec![representative_value(items, schemas)])
+                .unwrap_or_default(),
+        )],
         "string" => {
             vec![match schema.get("format").and_then(|f| f.as_str()) {
                 Some("date-time") => json!("2024-01-01T00:00:00Z"),
@@ -112,5 +119,65 @@ fn generate_json_variants_from_type(
         "integer" => vec![json!(0)],
         "number" => vec![json!(0.0)],
         _ => vec![Value::Null],
+    }
+}
+
+/// One value for a schema node with every property present and no nulls:
+/// the item placed in generated arrays.
+pub fn representative_value(schema: &Value, schemas: &Value) -> Value {
+    if let Some(ref_path) = schema.get("$ref").and_then(|v| v.as_str()) {
+        let name = ref_path.trim_start_matches("#/components/schemas/");
+        return representative_value(&schemas[name], schemas);
+    }
+    if let Some(c) = schema.get("const") {
+        return c.clone();
+    }
+    if let Some(first) = schema
+        .get("enum")
+        .and_then(|v| v.as_array())
+        .and_then(|v| v.first())
+    {
+        return first.clone();
+    }
+    if let Some(first) = schema
+        .get("oneOf")
+        .and_then(|v| v.as_array())
+        .and_then(|v| v.first())
+    {
+        return representative_value(first, schemas);
+    }
+    let type_str = match schema.get("type") {
+        Some(Value::Array(types)) => types
+            .iter()
+            .filter_map(|t| t.as_str())
+            .find(|t| *t != "null"),
+        Some(t) => t.as_str(),
+        None => None,
+    };
+    match type_str {
+        Some("object") => Value::Object(
+            schema
+                .get("properties")
+                .and_then(|p| p.as_object())
+                .map(|props| {
+                    props
+                        .iter()
+                        .map(|(k, v)| {
+                            (k.clone(), representative_value(v, schemas))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+        ),
+        Some("array") => Value::Array(
+            schema
+                .get("items")
+                .map(|items| vec![representative_value(items, schemas)])
+                .unwrap_or_default(),
+        ),
+        Some(t) => generate_json_variants_from_type(t, schema, schemas)
+            .pop()
+            .unwrap_or(Value::Null),
+        None => Value::Null,
     }
 }

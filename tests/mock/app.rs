@@ -309,6 +309,41 @@ async fn app_analytics_returns_analytics() {
 }
 
 #[tokio::test]
+async fn app_analytics_reads_items_without_type_or_date() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/analytics"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "visits": [{
+                    "visits": 3, "requests": 5, "bytes": 100,
+                    "bytes_in": 10, "date": "2026-05-21T10:00:00Z"
+                }],
+                "ips": [{ "type": "203.0.113.45", "visits": 1, "requests": 2, "bytes": 30 }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let analytics = client
+        .app("app-123")
+        .analytics(start, end)
+        .await
+        .expect("analytics() should succeed with mocked 200");
+    assert_eq!(analytics.visits[0].item_type, "");
+    assert_eq!(analytics.visits[0].date, "2026-05-21T10:00:00Z");
+    assert_eq!(analytics.ips[0].item_type, "203.0.113.45");
+    assert_eq!(analytics.ips[0].date, "");
+}
+
+#[tokio::test]
 async fn app_analytics_filtered_sends_filters_and_parses_new_breakdowns() {
     let (client, server) = crate::mock_client().await;
     let item = json!({
@@ -516,6 +551,122 @@ async fn app_network_errors_returns_result() {
 }
 
 #[tokio::test]
+async fn app_network_errors_reads_the_api_shape() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/errors"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "summary": { "total": 1247, "by_class": { "4xx": 0, "5xx": 1247 } },
+                "by_status": [{ "status": 502, "requests": 891 }],
+                "timeseries": [{
+                    "date": "2026-05-21T10:00:00Z",
+                    "buckets": { "502": 120, "504": 30 },
+                    "total": 150
+                }],
+                "top_paths": [{
+                    "path": "/api/users/123",
+                    "method": null,
+                    "total": 450,
+                    "by_status": { "504": 38, "502": 412 }
+                }, { "path": "/health", "total": 0 }],
+                "by_method": [{ "method": "POST", "total": 810, "by_status": { "502": 800 } }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let errors = client
+        .app("app-123")
+        .network_errors(false, start, end)
+        .await
+        .expect("network_errors() should succeed with mocked 200");
+    assert_eq!(errors.summary.total, 1247);
+    assert_eq!(errors.by_status[0].status, 502);
+    assert_eq!(errors.by_status[0].total, 891);
+    let top = &errors.top_paths[0];
+    assert_eq!(top.method, "");
+    let counts: Vec<_> =
+        top.by_status.iter().map(|c| (c.status, c.total)).collect();
+    assert_eq!(counts, [(502, 412), (504, 38)]);
+    assert_eq!(errors.top_paths[1].method, "");
+    assert!(errors.top_paths[1].by_status.is_empty());
+}
+
+#[tokio::test]
+async fn app_network_errors_without_data_is_empty() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/errors"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {}
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let errors = client
+        .app("app-123")
+        .network_errors(false, start, end)
+        .await
+        .expect("network_errors() should succeed on an empty reply");
+    assert_eq!(errors.summary.total, 0);
+    assert!(errors.by_status.is_empty());
+    assert!(errors.top_paths.is_empty());
+}
+
+#[tokio::test]
+async fn app_network_errors_rejects_a_non_numeric_status() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/errors"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "top_paths": [{
+                    "path": "/",
+                    "method": "GET",
+                    "total": 1,
+                    "by_status": { "5xx": 1 }
+                }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    match client
+        .app("app-123")
+        .network_errors(false, start, end)
+        .await
+    {
+        Err(ApiError::Transport(e)) => {
+            let detail = format!("{e:?}");
+            assert!(detail.contains("invalid status code `5xx`"), "{detail}");
+        }
+        other => panic!("expected a decode error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn app_network_errors_include_4xx() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))
@@ -622,6 +773,90 @@ async fn app_network_logs_returns_vec() {
 }
 
 #[tokio::test]
+async fn app_network_logs_reads_grouped_entries() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/logs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [{
+                "timestamp": "2025-12-01T12:00:00.000Z",
+                "client": {
+                    "ip": "203.0.113.45",
+                    "country": "BR",
+                    "location": "Brazil",
+                    "asn": "12345 - Example ISP",
+                    "agent": "Mozilla/5.0",
+                    "category": null
+                },
+                "request": {
+                    "mitigated": false,
+                    "method": "GET",
+                    "host": "my-app.squareweb.app",
+                    "path": "/api/users",
+                    "query": "?limit=10",
+                    "protocol": "HTTP/2",
+                    "referer": null
+                },
+                "response": {
+                    "status": 200,
+                    "contentType": "application/json",
+                    "cache": "MISS"
+                }
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let logs = client
+        .app("app-123")
+        .network_logs(start, end)
+        .await
+        .expect("network_logs() should succeed with mocked 200");
+    let entry = &logs[0];
+    assert_eq!(entry.ip.as_deref(), Some("203.0.113.45"));
+    assert_eq!(entry.asn, "12345 - Example ISP");
+    assert_eq!(entry.category, None);
+    assert!(!entry.mitigated);
+    assert_eq!(entry.host, "my-app.squareweb.app");
+    assert_eq!(entry.query.as_deref(), Some("?limit=10"));
+    assert_eq!(entry.status, 200);
+    assert_eq!(entry.content_type.as_deref(), Some("application/json"));
+    assert_eq!(entry.cache.as_deref(), Some("MISS"));
+}
+
+#[tokio::test]
+async fn app_network_logs_rejects_an_entry_in_neither_shape() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/logs"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [{ "timestamp": "2025-12-01T12:00:00.000Z" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let result = client.app("app-123").network_logs(start, end).await;
+    assert!(
+        matches!(result, Err(ApiError::Transport(_))),
+        "expected a decode error, got {result:?}"
+    );
+}
+
+#[tokio::test]
 async fn app_network_logs_invalid_time_range() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))
@@ -679,6 +914,84 @@ async fn app_network_performance_returns_result() {
         "network_performance() failed: {:?}",
         result.err()
     );
+}
+
+#[tokio::test]
+async fn app_network_performance_reads_fractional_and_missing_latencies() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/performance"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "summary": {
+                    "edge": { "p50": 12.4, "p95": 80.6, "p99": null },
+                    "origin": { "p50": null, "p95": null, "p99": null },
+                    "requests": 1000
+                },
+                "timeseries": [],
+                "countries": [{ "type": "BR", "p50": 9.5, "p95": null, "requests": 3 }],
+                "colos": [{
+                    "type": "GRU",
+                    "city": null,
+                    "country": null,
+                    "p50": 1.2,
+                    "p95": 2.8,
+                    "requests": 3
+                }],
+                "slowest_paths": [{ "path": "/", "p95": 300.2, "p99": 410.9, "requests": 1 }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let perf = client
+        .app("app-123")
+        .network_performance(start, end)
+        .await
+        .expect("network_performance() should succeed with mocked 200");
+    let edge = &perf.summary.edge;
+    assert_eq!((edge.p50, edge.p95, edge.p99), (12, 81, 0));
+    assert_eq!(perf.summary.origin.p50, 0);
+    assert_eq!((perf.countries[0].p50, perf.countries[0].p95), (10, 0));
+    let colo = &perf.colos[0];
+    assert_eq!((colo.city.as_str(), colo.country.as_str()), ("", ""));
+    assert_eq!((colo.p50, colo.p95), (1, 3));
+    let slowest = &perf.slowest_paths[0];
+    assert_eq!((slowest.p95, slowest.p99), (300, 411));
+}
+
+#[tokio::test]
+async fn app_network_performance_without_data_is_empty() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/performance"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {}
+        })))
+        .mount(&server)
+        .await;
+
+    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let perf = client
+        .app("app-123")
+        .network_performance(start, end)
+        .await
+        .expect("network_performance() should succeed on an empty reply");
+    assert_eq!(perf.summary.requests, 0);
+    assert!(perf.timeseries.is_empty());
 }
 
 #[tokio::test]
@@ -769,6 +1082,40 @@ async fn app_metrics_returns_vec() {
         .metrics()
         .await
         .expect("metrics() should succeed with mocked 200");
+}
+
+#[tokio::test]
+async fn app_metrics_reads_points_with_missing_fields() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/metrics"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [
+                { "date": "2024-01-01T00:00:00Z", "cpu": 1.5, "net": [7] },
+                {
+                    "date": "2024-01-01T01:00:00Z",
+                    "cpu": 2.0,
+                    "ram": 64.0,
+                    "net": [1, 2],
+                    "disk": [3, 4],
+                    "storage": 5,
+                    "cpu_max": 9.0,
+                    "ram_max": 99.0
+                }
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let points = client
+        .app("app-123")
+        .metrics()
+        .await
+        .expect("metrics() should succeed with mocked 200");
+    assert_eq!(points[0].ram, 0.0);
+    assert_eq!(points[0].net, [7, 0]);
+    assert_eq!(points[1].net, [1, 2]);
 }
 
 #[tokio::test]
@@ -909,6 +1256,7 @@ async fn app_delete_returns_true() {
 }
 
 #[tokio::test]
+#[allow(deprecated)]
 async fn app_current_deploy_returns_deploy() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))
@@ -934,6 +1282,138 @@ async fn app_current_deploy_returns_deploy() {
         .expect("current_deploy() should succeed with mocked 200");
     assert_eq!(deploy.id.as_deref(), Some("deploy-1"));
     assert_eq!(deploy.state.as_deref(), Some("complete"));
+}
+
+#[tokio::test]
+async fn app_deploy_integration_returns_app_and_webhook() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/deployments/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "app": {
+                    "id": 1234567,
+                    "name": "octocat/hello-world",
+                    "branch": "main"
+                },
+                "webhook": "https://api.squarecloud.app/v2/git/webhook/abc"
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let integration = client
+        .app("app-123")
+        .deploy_integration()
+        .await
+        .expect("deploy_integration() should succeed with mocked 200");
+    let app = integration.app.expect("app should be present");
+    assert_eq!(app.id, Some(1234567));
+    assert_eq!(app.name.as_deref(), Some("octocat/hello-world"));
+    assert_eq!(app.branch.as_deref(), Some("main"));
+    assert_eq!(
+        integration.webhook.as_deref(),
+        Some("https://api.squarecloud.app/v2/git/webhook/abc")
+    );
+}
+
+#[tokio::test]
+async fn app_deploy_integration_without_integration_is_empty() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/deployments/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "app": { "id": null, "name": null, "branch": null } }
+        })))
+        .mount(&server)
+        .await;
+
+    let integration = client
+        .app("app-123")
+        .deploy_integration()
+        .await
+        .expect("deploy_integration() should succeed with mocked 200");
+    assert!(integration.app.is_none(), "{integration:?}");
+    assert_eq!(integration.webhook, None);
+}
+
+#[tokio::test]
+async fn app_deploy_integration_reports_an_undecodable_reply() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/deployments/current"))
+        .respond_with(ResponseTemplate::new(502).set_body_string("<html>"))
+        .mount(&server)
+        .await;
+
+    let result = client.app("app-123").deploy_integration().await;
+    assert!(
+        matches!(result, Err(ApiError::Transport(_))),
+        "expected a transport error, got {result:?}"
+    );
+}
+
+#[tokio::test]
+async fn app_list_deploys_flattens_one_list_per_deployment() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/deployments"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [
+                [
+                    {
+                        "id": "deploy-2",
+                        "state": "pending",
+                        "date": "2026-05-28T21:47:33.608Z",
+                        "source": "git"
+                    },
+                    {
+                        "id": "deploy-2",
+                        "state": "clone",
+                        "date": "2026-05-28T21:47:34.019Z",
+                        "branch": "main",
+                        "source": "git"
+                    }
+                ],
+                [
+                    { "id": "deploy-0", "state": "error" },
+                    {
+                        "id": "deploy-1",
+                        "state": "commit",
+                        "date": "2026-05-27T10:00:00.000Z",
+                        "files": { "added": [], "removed": [], "modified": ["src/index.js"] },
+                        "source": "git"
+                    }
+                ]
+            ]
+        })))
+        .mount(&server)
+        .await;
+
+    let deploys = client
+        .app("app-123")
+        .list_deploys()
+        .await
+        .expect("list_deploys() should succeed with mocked 200");
+    let states: Vec<_> = deploys
+        .iter()
+        .map(|d| (d.id.as_deref(), d.state.as_deref()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            (Some("deploy-2"), Some("clone")),
+            (Some("deploy-2"), Some("pending")),
+            (Some("deploy-1"), Some("commit")),
+            (Some("deploy-0"), Some("error")),
+        ]
+    );
+    assert_eq!(deploys[0].branch.as_deref(), Some("main"));
+    let files = deploys[2].files.as_ref().expect("commit event has files");
+    assert_eq!(files.modified, ["src/index.js"]);
 }
 
 #[tokio::test]
@@ -1045,6 +1525,27 @@ async fn app_remove_webhook_integration_returns_empty_url() {
         .await
         .expect("removing the webhook should succeed");
     assert!(url.is_empty());
+}
+
+#[tokio::test]
+async fn app_create_snapshot_without_read_scope_has_empty_url() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/snapshots"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {}
+        })))
+        .mount(&server)
+        .await;
+
+    let snapshot = client
+        .app("app-123")
+        .create_snapshot()
+        .await
+        .expect("create_snapshot() should succeed without url and key");
+    assert_eq!(snapshot.url, "");
+    assert_eq!(snapshot.key, "");
 }
 
 #[tokio::test]

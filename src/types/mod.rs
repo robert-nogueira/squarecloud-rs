@@ -7,6 +7,7 @@ mod database;
 mod deploy;
 mod dns_record;
 mod file;
+mod lenient;
 mod network;
 mod plan;
 mod realtime;

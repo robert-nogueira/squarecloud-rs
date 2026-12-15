@@ -326,15 +326,15 @@ async fn app_stop_returns_true() {
 }
 
 #[tokio::test]
-async fn app_current_deploy_returns_deploy() {
+async fn app_deploy_integration_returns_integration() {
     crate::setup();
     crate::throttle().await;
     let app_id = crate::shared_app_id();
     let client = crate::client();
-    let result = client.app(app_id).current_deploy().await;
+    let result = client.app(app_id).deploy_integration().await;
     assert!(
         result.is_ok(),
-        "current_deploy() failed: {:?}",
+        "deploy_integration() failed: {:?}",
         result.err()
     );
 }

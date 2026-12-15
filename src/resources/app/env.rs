@@ -38,7 +38,8 @@ impl AppResource {
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
     /// [`EnvErrorCode::EnvBusy`] (another request is changing the
-    /// variables), [`EnvErrorCode::RateLimited`] and
+    /// variables), [`EnvErrorCode::ReadFailed`],
+    /// [`EnvErrorCode::WriteFailed`], [`EnvErrorCode::RateLimited`] and
     /// [`EnvErrorCode::DatabaseUnavailable`].
     pub async fn upsert_envs(
         &self,
@@ -64,7 +65,8 @@ impl AppResource {
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
     /// [`EnvErrorCode::EnvBusy`] (another request is changing the
-    /// variables), [`EnvErrorCode::RateLimited`] and
+    /// variables), [`EnvErrorCode::ReadFailed`],
+    /// [`EnvErrorCode::WriteFailed`], [`EnvErrorCode::RateLimited`] and
     /// [`EnvErrorCode::DatabaseUnavailable`].
     pub async fn overwrite_envs(
         &self,
@@ -90,7 +92,8 @@ impl AppResource {
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
     /// [`EnvErrorCode::EnvBusy`] (another request is changing the
-    /// variables), [`EnvErrorCode::RateLimited`] and
+    /// variables), [`EnvErrorCode::ReadFailed`],
+    /// [`EnvErrorCode::WriteFailed`], [`EnvErrorCode::RateLimited`] and
     /// [`EnvErrorCode::DatabaseUnavailable`].
     pub async fn delete_envs(
         &self,

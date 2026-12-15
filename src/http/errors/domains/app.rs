@@ -65,6 +65,9 @@ pub enum AppErrorCode {
     /// The caller lacks permission for this operation (workspace role
     /// or restricted resource).
     PermissionDenied,
+    /// A query parameter is out of range (e.g. `range` must be `24h` or
+    /// `7d`). The same request fails again.
+    InvalidParameters,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

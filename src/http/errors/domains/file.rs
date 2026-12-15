@@ -72,6 +72,15 @@ pub enum FileErrorCode {
     InternalServerError,
     /// The request payload exceeds the accepted size.
     PayloadTooLarge,
+    /// The file or directory couldn't be read. Try again.
+    ReadFailed,
+    /// The file couldn't be written. Try again. When the reply carries a
+    /// message, the configuration's settings were already applied: write
+    /// the file again.
+    WriteFailed,
+    /// The written configuration of a website has no `SUBDOMAIN`. A website
+    /// always keeps one, so set it back.
+    SubdomainRequired,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

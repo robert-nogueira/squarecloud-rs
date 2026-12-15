@@ -35,6 +35,9 @@ pub enum DeployErrorCode {
     /// The caller lacks permission for this operation (workspace role
     /// or restricted resource).
     PermissionDenied,
+    /// A dashboard session must sign in again before this action. API
+    /// keys never get it.
+    ReauthRequired,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

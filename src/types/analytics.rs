@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 pub struct AnalyticsItem {
     /// The dimension label for this item (e.g. a country code, browser name,
     /// or HTTP method).
-    #[serde(rename = "type")]
+    /// Empty in [`Analytics::visits`], whose items have no dimension.
+    #[serde(rename = "type", default)]
     pub item_type: String,
     /// Total number of unique visits attributed to this item.
     pub visits: u64,
@@ -14,6 +15,8 @@ pub struct AnalyticsItem {
     /// Total bytes transferred for this item.
     pub bytes: u64,
     /// The time period these metrics cover, as an ISO 8601 date string.
+    /// Empty in the breakdowns the API sends without a date.
+    #[serde(default)]
     pub date: String,
 }
 

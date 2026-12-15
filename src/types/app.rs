@@ -26,7 +26,9 @@ pub struct UploadedApp {
     pub name: String,
     /// Optional description from `squarecloud.app`.
     pub description: Option<String>,
-    /// Optional SquareCloud-assigned subdomain.
+    /// Optional SquareCloud-assigned subdomain. The API sends it as
+    /// `domain`.
+    #[serde(alias = "domain")]
     pub subdomain: Option<String>,
     /// RAM allocation in megabytes.
     pub ram: u32,
@@ -146,7 +148,8 @@ pub struct AppDomain {
 /// [`AppResource::metrics`](crate::resources::AppResource::metrics).
 /// Up to 288 data points covering the last 24 hours are returned,
 /// sampled every 5 minutes.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppMetrics {
     /// The UTC timestamp this sample covers.
     pub date: DateTime<Utc>,
@@ -155,5 +158,6 @@ pub struct AppMetrics {
     /// RAM consumption in megabytes at this point in time.
     pub ram: f32,
     /// Network byte counts as `[bytes_in, bytes_out]`.
+    #[serde(default, deserialize_with = "super::lenient::pair")]
     pub net: [u64; 2],
 }

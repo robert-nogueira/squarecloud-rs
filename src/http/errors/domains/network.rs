@@ -65,6 +65,12 @@ pub enum NetworkErrorCode {
     /// The caller lacks permission for this operation (workspace role
     /// or restricted resource).
     PermissionDenied,
+    /// The application has no domain (a bot or worker), so there is no
+    /// edge cache to purge.
+    NoDomain,
+    /// The application has no subdomain, so it isn't a website and can't
+    /// have a custom domain.
+    NotAWebsite,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

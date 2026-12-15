@@ -253,6 +253,33 @@ async fn upload_app_returns_uploaded_app() {
 }
 
 #[tokio::test]
+async fn upload_app_reads_domain_as_subdomain() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "app-new",
+                "name": "my-app",
+                "domain": "my-app.squareweb.app",
+                "cluster": "florida-free-1",
+                "ram": 512,
+                "cpu": 0.5,
+                "language": { "name": "rust", "version": "1.80" }
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let app = client
+        .upload_app(vec![0u8; 4])
+        .await
+        .expect("upload_app() should succeed with mocked 200");
+    assert_eq!(app.subdomain.as_deref(), Some("my-app.squareweb.app"));
+}
+
+#[tokio::test]
 async fn create_database_returns_database() {
     use squarecloud::types::DatabaseType;
 

@@ -82,6 +82,17 @@ pub enum DatabaseErrorCode {
     KeepCalm,
     /// The request payload exceeds the accepted size.
     PayloadTooLarge,
+    /// A query parameter is out of range (e.g. `range` must be `24h` or
+    /// `7d`). The same request fails again.
+    InvalidParameters,
+    /// The caller's workspace role doesn't allow this action on a shared
+    /// database.
+    PermissionDenied,
+    /// The database is being upgraded to a new version, and the request
+    /// changed nothing. Try again in a few minutes.
+    UpgradeInProgress,
+    /// The workspace does not exist or the caller is not in it.
+    WorkspaceNotFound,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]
