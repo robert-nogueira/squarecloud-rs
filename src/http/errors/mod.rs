@@ -73,11 +73,12 @@ pub trait ServiceErrorCode:
 }
 
 /// Returns `true` when `code` parses into a catalogued (non-`Unknown`)
-/// variant of `C`.
+/// variant of `C`. Not part of the public API.
 ///
 /// Used by contract tests to verify that every error code documented in
 /// the OpenAPI spec is catalogued in the error-code enum of the route
 /// that returns it.
+#[doc(hidden)]
 pub fn code_is_known<C: ServiceErrorCode>(code: &str) -> bool {
     !C::from_wire(code.to_owned()).is_unknown()
 }
@@ -91,10 +92,14 @@ pub fn code_is_known<C: ServiceErrorCode>(code: &str) -> bool {
 /// between a transport-level failure and a structured error from the
 /// SquareCloud API.
 ///
+/// New variants may be added in a minor release, so a `match` on it needs
+/// a wildcard arm.
+///
 /// The default type parameter is the type-erased [`ErrorCode`], so code
 /// that composes calls across domains can propagate everything as plain
 /// `ApiError` via `?` (see the `From` conversion).
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ApiError<C = ErrorCode> {
     /// The request did not produce a usable API response: it could not be
     /// built, the network failed, or the reply did not decode into the
@@ -105,6 +110,14 @@ pub enum ApiError<C = ErrorCode> {
     Service {
         /// The machine-readable error code from the API response.
         code: C,
+    },
+    /// The server answered with an error status and a body that is not an
+    /// API error envelope, such as the HTML page a proxy sends with a 502.
+    Http {
+        /// The HTTP status code.
+        status: u16,
+        /// The response body, decoded as UTF-8 with invalid bytes replaced.
+        body: String,
     },
 }
 
@@ -117,7 +130,44 @@ pub enum CommitError {
     /// An API-level or transport-level error occurred.
     Api(ApiError<UploadErrorCode>),
     /// An I/O error occurred while reading the bytes to be committed.
+    #[deprecated(
+        since = "0.6.0",
+        note = "never returned: `commit` takes bytes already read, so \
+                reading the file is the caller's step"
+    )]
     Io(std::io::Error),
+}
+
+impl CommitError {
+    /// Returns `true` when the commit can be sent again unchanged, as
+    /// [`ApiError::is_retryable`] decides for the wrapped error.
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            CommitError::Api(e) => e.is_retryable(),
+            #[allow(deprecated)]
+            CommitError::Io(_) => false,
+        }
+    }
+}
+
+impl std::fmt::Display for CommitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CommitError::Api(e) => e.fmt(f),
+            #[allow(deprecated)]
+            CommitError::Io(e) => write!(f, "I/O error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for CommitError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            CommitError::Api(e) => Some(e),
+            #[allow(deprecated)]
+            CommitError::Io(e) => Some(e),
+        }
+    }
 }
 
 impl<C: std::fmt::Debug> std::fmt::Display for ApiError<C> {
@@ -125,6 +175,9 @@ impl<C: std::fmt::Debug> std::fmt::Display for ApiError<C> {
         match self {
             ApiError::Transport(e) => write!(f, "transport error: {e}"),
             ApiError::Service { code } => write!(f, "service error: {code:?}"),
+            ApiError::Http { status, .. } => {
+                write!(f, "unexpected HTTP {status} response")
+            }
         }
     }
 }
@@ -133,7 +186,7 @@ impl<C: std::fmt::Debug> std::error::Error for ApiError<C> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             ApiError::Transport(e) => Some(e),
-            ApiError::Service { .. } => None,
+            ApiError::Service { .. } | ApiError::Http { .. } => None,
         }
     }
 }
@@ -141,15 +194,18 @@ impl<C: std::fmt::Debug> std::error::Error for ApiError<C> {
 impl<C: ServiceErrorCode> ApiError<C> {
     /// Returns `true` when the request can be sent again unchanged: a
     /// [`Service`](ApiError::Service) code that
-    /// [`ErrorCode::is_retryable`] accepts, or a transport failure to
-    /// connect, where the request never reached the server.
+    /// [`ErrorCode::is_retryable`] accepts, a transport failure to
+    /// connect, where the request never reached the server, or an
+    /// [`Http`](ApiError::Http) status of 429 or 503, which say the request
+    /// was not processed.
     ///
-    /// Timeouts are not included: the server may have already acted on
-    /// the request.
+    /// Timeouts are not included, nor a 502 or 504 from a proxy: the
+    /// server may have already acted on the request.
     pub fn is_retryable(&self) -> bool {
         match self {
             ApiError::Transport(e) => e.is_connect(),
             ApiError::Service { code } => code.is_retryable(),
+            ApiError::Http { status, .. } => retryable_status(*status),
         }
     }
 }
@@ -161,8 +217,13 @@ impl ApiError<ErrorCode> {
         match self {
             ApiError::Transport(e) => e.is_connect(),
             ApiError::Service { code } => code.is_retryable(),
+            ApiError::Http { status, .. } => retryable_status(*status),
         }
     }
+}
+
+fn retryable_status(status: u16) -> bool {
+    matches!(status, 429 | 503)
 }
 
 impl<C> From<reqwest::Error> for ApiError<C> {
@@ -178,12 +239,16 @@ impl<C: ServiceErrorCode> From<ApiError<C>> for ApiError<ErrorCode> {
             ApiError::Service { code } => {
                 ApiError::Service { code: code.erase() }
             }
+            ApiError::Http { status, body } => ApiError::Http { status, body },
         }
     }
 }
 
+/// Kept for compatibility; the crate never produces
+/// [`CommitError::Io`].
 impl From<std::io::Error> for CommitError {
     fn from(err: std::io::Error) -> Self {
+        #[allow(deprecated)]
         CommitError::Io(err)
     }
 }
@@ -264,10 +329,53 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn commit_error_from_io_error() {
         let io = std::io::Error::new(std::io::ErrorKind::NotFound, "missing");
         let err = CommitError::from(io);
         assert!(matches!(err, CommitError::Io(_)));
+        assert!(!err.is_retryable());
+        assert_eq!(err.to_string(), "I/O error: missing");
+        assert!(err.source().is_some());
+    }
+
+    #[test]
+    fn commit_error_retries_and_shows_the_api_error() {
+        let busy = CommitError::Api(ApiError::Service {
+            code: UploadErrorCode::UploadBusy,
+        });
+        let invalid = CommitError::Api(ApiError::Service {
+            code: UploadErrorCode::InvalidPath,
+        });
+        assert!(busy.is_retryable());
+        assert!(!invalid.is_retryable());
+        assert!(busy.to_string().starts_with("service error:"));
+        assert!(busy.source().is_some());
+    }
+
+    #[test]
+    fn http_error_shows_status_and_retries_gateway_failures() {
+        let http = |status| -> ApiError<AppErrorCode> {
+            ApiError::Http {
+                status,
+                body: "<html>Bad Gateway</html>".into(),
+            }
+        };
+        assert_eq!(http(502).to_string(), "unexpected HTTP 502 response");
+        assert!(http(502).source().is_none());
+        for status in [429, 503] {
+            assert!(http(status).is_retryable(), "{status}");
+            assert!(ApiError::<ErrorCode>::from(http(status)).is_retryable());
+        }
+        for status in [400, 404, 500, 502, 504] {
+            assert!(!http(status).is_retryable(), "{status}");
+            assert!(!ApiError::<ErrorCode>::from(http(status)).is_retryable());
+        }
+        let ApiError::<ErrorCode>::Http { status, body } = http(503).into()
+        else {
+            panic!("Http lost in the conversion");
+        };
+        assert_eq!((status, body.as_str()), (503, "<html>Bad Gateway</html>"));
     }
 
     #[tokio::test]

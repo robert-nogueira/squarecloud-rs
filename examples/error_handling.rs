@@ -32,6 +32,10 @@ async fn main() {
             }
             other => eprintln!("start rejected: {other:?}"),
         },
+        Err(ApiError::Http { status, .. }) => {
+            eprintln!("the API answered HTTP {status} without an error code")
+        }
+        Err(other) => eprintln!("start failed: {other}"),
     }
 
     if let Err(ApiError::Service { code }) =

@@ -110,6 +110,27 @@ async fn service_status_reads_components_services_and_incidents() {
 }
 
 #[tokio::test]
+async fn service_status_reports_an_error_page_with_its_status() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/service/status"))
+        .respond_with(
+            ResponseTemplate::new(504).set_body_string("<html>Timeout</html>"),
+        )
+        .mount(&server)
+        .await;
+
+    let err = client
+        .service_status()
+        .await
+        .expect_err("mocked 504 should surface as an error");
+    assert!(
+        matches!(err, ApiError::Http { status: 504, ref body } if body == "<html>Timeout</html>"),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
 async fn service_status_error_envelope_maps_to_service_code() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))

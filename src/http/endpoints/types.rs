@@ -94,8 +94,10 @@ impl EndpointBuilder {
 /// implemented endpoint exists in the live OpenAPI spec, plus the
 /// error-code domain the route belongs to.
 ///
-/// Only available with the `test-utils` feature.
-#[cfg(feature = "test-utils")]
+/// Only available with the internal `__test-utils` feature; not part of
+/// the public API.
+#[cfg(feature = "__test-utils")]
+#[doc(hidden)]
 pub struct EndpointSpec {
     /// Lowercase HTTP method as it appears in the OpenAPI spec.
     pub method: &'static str,
@@ -110,7 +112,7 @@ pub struct EndpointSpec {
     pub known_code: fn(&str) -> bool,
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::collect!(EndpointSpec);
 
 impl Endpoint {

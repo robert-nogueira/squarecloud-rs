@@ -74,10 +74,12 @@ match client.app("application_id").start().await {
         AppErrorCode::Unknown(raw) => eprintln!("uncatalogued code: {raw}"),
         other => eprintln!("start rejected: {other:?}"),
     },
+    Err(ApiError::Http { status, .. }) => eprintln!("HTTP {status} without an API code"),
+    Err(other) => eprintln!("start failed: {other}"),
 }
 ```
 
-`Transport` covers every request that got no usable API reply: a network failure, a reply that does not decode into the expected type, or a request that could not be built. `ApiError::is_retryable()` tells whether sending the same request again can help.
+`Transport` covers a network failure, a success reply that does not decode into the expected type, or a request that could not be built. `Http` carries the status and body of an error reply that is not an API error envelope, such as the HTML page a proxy returns with a 502. `ApiError` is `#[non_exhaustive]`, hence the last arm. `ApiError::is_retryable()` tells whether sending the same request again can help.
 
 Functions that compose calls across domains can return the type-erased default `ApiError` and propagate everything with `?`; the erased code still compares against typed variants and strings:
 

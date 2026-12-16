@@ -102,7 +102,7 @@ impl AppResource {
     /// [`AppErrorCode::RealtimeMaxConnections`] or
     /// [`AppErrorCode::RealtimeMaxConnectionsApp`] when too many streams are
     /// open) and ends; a refusal without an API envelope yields
-    /// [`ApiError::Transport`] carrying the HTTP status. An event the client
+    /// [`ApiError::Http`] with its status and body. An event the client
     /// does not know, or a status frame that does not decode, arrives as
     /// [`RealtimeEvent::Unrecognized`] and the stream keeps running.
     pub fn realtime(&self) -> RealtimeStream {
@@ -132,21 +132,13 @@ impl AppResource {
                         })
                 });
             if !response.status().is_success() || is_json {
-                // Keeps the HTTP status for a refusal without an envelope.
-                let status_error = response.error_for_status_ref().err();
-                match response.json::<ApiResponse<NoData>>().await {
+                match ApiResponse::<NoData>::read(response).await {
                     Ok(envelope) => {
                         if let Err(e) = envelope.into_result_t() {
                             yield Err(e);
-                        } else if let Some(e) = status_error {
-                            yield Err(ApiError::Transport(e));
                         }
                     }
-                    Err(decode) => {
-                        yield Err(ApiError::Transport(
-                            status_error.unwrap_or(decode),
-                        ));
-                    }
+                    Err(e) => yield Err(e.into()),
                 }
                 return;
             }

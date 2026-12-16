@@ -61,7 +61,8 @@ pub mod resources;
 pub mod types;
 
 pub(crate) use http::endpoints::Endpoint;
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
+#[doc(hidden)]
 pub use http::endpoints::EndpointSpec;
 pub use http::errors;
 pub use http::errors::{ApiError, CommitError, ErrorCode, ServiceErrorCode};

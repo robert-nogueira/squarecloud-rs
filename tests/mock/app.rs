@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
 use serde_json::json;
 use squarecloud::{
-    ApiError, LogStream,
+    ApiError, CommitError, LogStream,
     errors::{AppErrorCode, NetworkErrorCode, SnapshotErrorCode},
     types::AnalyticsFilters,
     types::DeploySource,
@@ -1400,7 +1400,7 @@ async fn app_deploy_integration_without_integration_is_empty() {
 }
 
 #[tokio::test]
-async fn app_deploy_integration_reports_an_undecodable_reply() {
+async fn app_deploy_integration_reports_an_error_page_with_its_status() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))
         .and(path("/apps/app-123/deployments/current"))
@@ -1409,10 +1409,53 @@ async fn app_deploy_integration_reports_an_undecodable_reply() {
         .await;
 
     let result = client.app("app-123").deploy_integration().await;
+    match result {
+        Err(ref e @ ApiError::Http { status, ref body }) => {
+            assert_eq!((status, body.as_str()), (502, "<html>"));
+            // The upstream may have acted before the proxy gave up.
+            assert!(!e.is_retryable());
+        }
+        other => panic!("expected an HTTP error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_deploy_integration_reports_an_undecodable_success() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/deployments/current"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("<html>"))
+        .mount(&server)
+        .await;
+
+    let result = client.app("app-123").deploy_integration().await;
+    match result {
+        Err(ApiError::Transport(e)) => assert!(e.is_decode(), "{e:?}"),
+        other => panic!("expected a decode error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_commit_reports_an_error_page_as_retryable() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/commit"))
+        .respond_with(
+            ResponseTemplate::new(503).set_body_string("Service Unavailable"),
+        )
+        .mount(&server)
+        .await;
+
+    let err = client
+        .app("app-123")
+        .commit(vec![])
+        .await
+        .expect_err("mocked 503 should surface as an error");
     assert!(
-        matches!(result, Err(ApiError::Transport(_))),
-        "expected a transport error, got {result:?}"
+        matches!(err, CommitError::Api(ApiError::Http { status: 503, .. })),
+        "{err:?}"
     );
+    assert!(err.is_retryable());
 }
 
 #[tokio::test]
@@ -1938,8 +1981,11 @@ async fn realtime_refusal_without_envelope_keeps_the_http_status() {
     let events: Vec<_> = client.app("app-123").realtime().collect().await;
     assert_eq!(events.len(), 1, "{events:?}");
     match &events[0] {
-        Err(ApiError::Transport(e)) => {
-            assert_eq!(e.status().map(|s| s.as_u16()), Some(502))
+        Err(ApiError::Http { status, body }) => {
+            assert_eq!(
+                (*status, body.as_str()),
+                (502, "<html>Bad Gateway</html>")
+            )
         }
         other => panic!("expected a status error, got {other:?}"),
     }
@@ -1959,8 +2005,9 @@ async fn realtime_refusal_with_success_envelope_keeps_the_http_status() {
     let events: Vec<_> = client.app("app-123").realtime().collect().await;
     assert_eq!(events.len(), 1, "{events:?}");
     match &events[0] {
-        Err(ApiError::Transport(e)) => {
-            assert_eq!(e.status().map(|s| s.as_u16()), Some(500))
+        Err(ApiError::Http { status, body }) => {
+            assert_eq!(*status, 500);
+            assert!(body.contains("success"), "{body}");
         }
         other => panic!("expected a status error, got {other:?}"),
     }

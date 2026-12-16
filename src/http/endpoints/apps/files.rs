@@ -3,7 +3,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::Method;
 use serde_json::json;
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "get",
@@ -13,7 +13,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "get",
@@ -23,7 +23,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "put",
@@ -33,7 +33,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "patch",
@@ -43,7 +43,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "delete",

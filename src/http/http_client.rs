@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use reqwest::{
-    Client as ReqwestClient, Request,
+    Client as ReqwestClient, Request, Response,
     header::{HeaderMap, HeaderValue},
     multipart::{Form, Part},
 };
@@ -48,6 +48,70 @@ pub enum ApiResponse<T> {
 /// Response type for actions whose success carries no data, or data the
 /// crate ignores.
 pub(crate) type NoData = Option<serde::de::IgnoredAny>;
+
+/// Why a reply produced no envelope. Converts into [`ApiError`] (and
+/// `CommitError`) with `?`.
+#[derive(Debug)]
+pub(crate) enum ReplyError {
+    Transport(reqwest::Error),
+    Http { status: u16, body: String },
+}
+
+impl From<reqwest::Error> for ReplyError {
+    fn from(err: reqwest::Error) -> Self {
+        ReplyError::Transport(err)
+    }
+}
+
+impl<C> From<ReplyError> for ApiError<C> {
+    fn from(err: ReplyError) -> Self {
+        match err {
+            ReplyError::Transport(e) => ApiError::Transport(e),
+            ReplyError::Http { status, body } => {
+                ApiError::Http { status, body }
+            }
+        }
+    }
+}
+
+impl From<ReplyError> for crate::CommitError {
+    fn from(err: ReplyError) -> Self {
+        crate::CommitError::Api(err.into())
+    }
+}
+
+/// Decodes `response` as `R`. A success status that does not decode is a
+/// transport (decode) error. An error status is read as `R` only when
+/// `is_error` accepts the decoded value, such as an API error envelope;
+/// anything else, an HTML page from a proxy for instance, becomes
+/// [`ReplyError::Http`].
+pub(crate) async fn read_reply<R: DeserializeOwned>(
+    response: Response,
+    is_error: impl FnOnce(&R) -> bool,
+) -> Result<R, ReplyError> {
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response.json().await?);
+    }
+    let bytes = response.bytes().await?;
+    match serde_json::from_slice::<R>(&bytes) {
+        Ok(reply) if is_error(&reply) => Ok(reply),
+        _ => Err(ReplyError::Http {
+            status: status.as_u16(),
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }),
+    }
+}
+
+impl<T: DeserializeOwned> ApiResponse<T> {
+    /// [`read_reply`] for the standard envelope.
+    pub(crate) async fn read(response: Response) -> Result<Self, ReplyError> {
+        read_reply(response, |reply| {
+            matches!(reply, ApiResponse::Error { .. })
+        })
+        .await
+    }
+}
 
 impl<T> ApiResponse<T> {
     /// Returns the `response` field on success, or maps the error code to
@@ -226,24 +290,22 @@ impl Client {
     pub(crate) async fn execute_request<T: DeserializeOwned>(
         &self,
         request: Request,
-    ) -> Result<ApiResponse<T>, reqwest::Error> {
+    ) -> Result<ApiResponse<T>, ReplyError> {
         let response = self.http_client.execute(request).await?;
-        let response: ApiResponse<T> = response.json().await?;
-        Ok(response)
+        ApiResponse::read(response).await
     }
 
     pub(crate) async fn request_endpoint<T: DeserializeOwned>(
         &self,
         endpoint: Endpoint,
-    ) -> Result<ApiResponse<T>, reqwest::Error> {
+    ) -> Result<ApiResponse<T>, ReplyError> {
         let mut req = self
             .http_client
             .request(endpoint.method, self.url(&endpoint.path));
         if let Some(body) = endpoint.json_body {
             req = req.json(&body);
         }
-        let response: ApiResponse<T> = req.send().await?.json().await?;
-        Ok(response)
+        ApiResponse::read(req.send().await?).await
     }
 
     /// Returns a resource handle scoped to the application identified by `id`.
@@ -295,7 +357,11 @@ impl Client {
         let req = self
             .http_client
             .request(endpoint.method, self.url(&endpoint.path));
-        match req.send().await?.json().await? {
+        let reply = read_reply(req.send().await?, |reply| {
+            matches!(reply, Reply::Error { .. })
+        })
+        .await?;
+        match reply {
             Reply::Ok(status) => Ok(status),
             Reply::Error { code } => Err(ApiError::Service {
                 code: ServiceStatusErrorCode::from_wire(code),

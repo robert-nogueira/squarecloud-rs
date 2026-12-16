@@ -27,7 +27,7 @@ jobs:
       # Build and download first: a failure in either is not spec drift,
       # so it fails the run without touching the issue.
       - name: Build contract tests
-        run: cargo test --locked --features test-utils --test contract --no-run
+        run: cargo test --locked --features __test-utils --test contract --no-run
       - name: Download the OpenAPI spec
         run: |
           curl --fail --silent --show-error --location \
@@ -42,7 +42,7 @@ jobs:
           SQUARECLOUD_FIELD_REPORT: ${{ runner.temp }}/fields.txt
         run: |
           set -o pipefail
-          cargo test --locked --features test-utils --test contract 2>&1 \
+          cargo test --locked --features __test-utils --test contract 2>&1 \
             | tee contract.log
       - name: Report spec drift
         if: failure() && steps.tests.outcome == 'failure'

@@ -1,7 +1,7 @@
 use super::Endpoint;
 use reqwest::Method;
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "get",
@@ -11,7 +11,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "post",
@@ -21,7 +21,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "post",
@@ -31,7 +31,7 @@ inventory::submit! {
     }
 }
 
-#[cfg(feature = "test-utils")]
+#[cfg(feature = "__test-utils")]
 inventory::submit! {
     crate::EndpointSpec {
     method: "get",
