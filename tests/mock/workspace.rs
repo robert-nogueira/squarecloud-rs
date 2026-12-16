@@ -1,5 +1,7 @@
 use serde_json::json;
-use wiremock::matchers::{body_json, method, path};
+use squarecloud::jiff::Timestamp;
+use squarecloud::types::{MemberGroup, MemberUpdate};
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 fn workspace_json() -> serde_json::Value {
@@ -233,6 +235,11 @@ async fn workspace_change_member_permissions() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("PATCH"))
         .and(path("/workspaces/members"))
+        .and(body_json(json!({
+            "workspaceId": "ws-123",
+            "memberId": "member-1",
+            "group": "admin"
+        })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": "success"
         })))
@@ -241,7 +248,7 @@ async fn workspace_change_member_permissions() {
 
     let result = client
         .workspace("ws-123")
-        .change_member_permissions("invite-abc123", "admin")
+        .change_member_permissions("member-1", "admin")
         .await;
     assert!(
         result.is_ok(),
@@ -315,4 +322,150 @@ async fn workspace_delete() {
     let result = client.workspace("ws-123").delete().await;
     assert!(result.is_ok(), "delete() failed: {:?}", result.err());
     assert!(result.expect("delete() should return true"));
+}
+
+fn deadline() -> Timestamp {
+    // The fraction is dropped on the wire.
+    "2027-01-01T00:00:00.123456789Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp")
+}
+
+#[tokio::test]
+async fn workspace_update_member_sends_every_field_set() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/workspaces/members"))
+        .and(body_json(json!({
+            "workspaceId": "ws-123",
+            "memberId": "member-1",
+            "group": "maintain",
+            "alerts": false,
+            "expires_at": "2027-01-01T00:00:00Z"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+
+    let update = MemberUpdate::new()
+        .group(MemberGroup::Maintain)
+        .alerts(false)
+        .expires_at(deadline());
+    assert!(
+        client
+            .workspace("ws-123")
+            .update_member("member-1", update)
+            .await
+            .expect("update_member() should succeed with mocked 200")
+    );
+}
+
+#[tokio::test]
+async fn workspace_update_member_sends_only_what_is_set() {
+    let (client, server) = crate::mock_client().await;
+    // No group and no alerts; the deadline is removed with null.
+    Mock::given(method("PATCH"))
+        .and(path("/workspaces/members"))
+        .and(body_json(json!({
+            "workspaceId": "ws-123",
+            "memberId": "member-1",
+            "expires_at": null
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+
+    assert!(
+        client
+            .workspace("ws-123")
+            .update_member("member-1", MemberUpdate::new().no_expiry())
+            .await
+            .expect("update_member() should send only expires_at")
+    );
+}
+
+#[tokio::test]
+async fn workspace_invite_member_until_sends_the_deadline() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/workspaces/members"))
+        .and(body_json(json!({
+            "workspaceId": "ws-123",
+            "code": "invite-abc123",
+            "group": "view",
+            "expires_at": "2027-01-01T00:00:00Z"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+
+    assert!(
+        client
+            .workspace("ws-123")
+            .invite_member_until(
+                "invite-abc123",
+                MemberGroup::View,
+                deadline()
+            )
+            .await
+            .expect("invite_member_until() should succeed with mocked 200")
+    );
+}
+
+#[tokio::test]
+async fn workspace_add_apps_sends_the_id_list() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/workspaces/applications"))
+        .and(body_json(json!({
+            "workspaceId": "ws-123",
+            "appIds": ["app-1", "app-2"]
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+
+    assert!(
+        client
+            .workspace("ws-123")
+            .add_apps(&["app-1", "app-2"])
+            .await
+            .expect("add_apps() should succeed with mocked 200")
+    );
+}
+
+#[tokio::test]
+async fn workspace_status_lists_filter_by_workspace() {
+    let (client, server) = crate::mock_client().await;
+    for route in ["/apps/status", "/databases/status"] {
+        Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("workspaceId", "ws-123"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": "success",
+                "response": [{ "id": "res-1", "running": false }]
+            })))
+            .mount(&server)
+            .await;
+    }
+
+    let workspace = client.workspace("ws-123");
+    let apps = workspace
+        .apps_status()
+        .await
+        .expect("apps_status() should send workspaceId");
+    let databases = workspace
+        .databases_status()
+        .await
+        .expect("databases_status() should send workspaceId");
+    assert_eq!(apps[0].id, "res-1");
+    assert_eq!(databases[0].id, "res-1");
 }

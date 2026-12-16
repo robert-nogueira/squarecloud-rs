@@ -1,5 +1,6 @@
+use jiff::Timestamp;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use crate::{
     Endpoint,
@@ -7,9 +8,15 @@ use crate::{
         ApiResponse, NoData,
         errors::{ApiError, MemberErrorCode},
     },
+    types::{MemberGroup, MemberUpdate},
 };
 
 use super::WorkspaceResource;
+
+/// The wire form of a member deadline: RFC 3339 in UTC, fraction dropped.
+fn deadline(at: Timestamp) -> String {
+    format!("{at:.0}")
+}
 
 impl WorkspaceResource {
     /// Retrieves the current invitation code for this workspace.
@@ -40,8 +47,8 @@ impl WorkspaceResource {
     ///
     /// `code` is the invite code obtained from the workspace owner via
     /// [`get_invite_code`](WorkspaceResource::get_invite_code). `group` is the
-    /// permission level assigned to the new member (e.g. `"member"`,
-    /// `"admin"`). Returns `Ok(true)` on success.
+    /// permission level assigned to the new member (`"view"`, `"manager"`,
+    /// `"maintain"` or `"admin"`). Returns `Ok(true)` on success.
     ///
     /// # Errors
     ///
@@ -60,6 +67,81 @@ impl WorkspaceResource {
 		"workspaceId": self.id,
 		"code": code,
 		"group": group}))
+            .build()?;
+        self.client
+            .execute_request::<NoData>(request)
+            .await?
+            .into_bool_result()
+    }
+
+    /// Same as [`invite_member`](WorkspaceResource::invite_member), with a
+    /// deadline: the member's access ends at `expires_at`, which must be in
+    /// the future and at most 365 days ahead.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] if the code is invalid or has
+    /// expired, or the deadline is out of range.
+    pub async fn invite_member_until(
+        &self,
+        code: &str,
+        group: MemberGroup,
+        expires_at: impl Into<Timestamp>,
+    ) -> Result<bool, ApiError<MemberErrorCode>> {
+        let endpoint = Endpoint::workspace_invite_member();
+        let request = endpoint
+            .request_builder(&self.client.http_client, &self.client.base_url)
+            .json(&json!({
+                "workspaceId": self.id,
+                "code": code,
+                "group": group,
+                "expires_at": deadline(expires_at.into())}))
+            .build()?;
+        self.client
+            .execute_request::<NoData>(request)
+            .await?
+            .into_bool_result()
+    }
+
+    /// Changes the member identified by `member_id`: what `update` sets
+    /// (group, alerts, deadline) and nothing else. Returns `Ok(true)` on
+    /// success.
+    ///
+    /// A member may call it on themselves with only
+    /// [`alerts`](MemberUpdate::alerts). The workspace owner cannot be
+    /// changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] if the member does not exist,
+    /// the update sets nothing, or the caller lacks the permission.
+    pub async fn update_member(
+        &self,
+        member_id: &str,
+        update: MemberUpdate,
+    ) -> Result<bool, ApiError<MemberErrorCode>> {
+        let mut body = Map::new();
+        body.insert("workspaceId".into(), self.id.clone().into());
+        body.insert("memberId".into(), member_id.into());
+        if let Some(group) = update.group {
+            body.insert("group".into(), json!(group));
+        }
+        if let Some(alerts) = update.alerts {
+            body.insert("alerts".into(), alerts.into());
+        }
+        if let Some(expires_at) = update.expires_at {
+            let value = match expires_at {
+                Some(at) => Value::String(deadline(at)),
+                None => Value::Null,
+            };
+            body.insert("expires_at".into(), value);
+        }
+        let endpoint = Endpoint::workspace_change_member_permissions();
+        let request = endpoint
+            .request_builder(&self.client.http_client, &self.client.base_url)
+            .json(&body)
             .build()?;
         self.client
             .execute_request::<NoData>(request)
@@ -95,9 +177,10 @@ impl WorkspaceResource {
 
     /// Changes the permission group of an existing workspace member.
     ///
-    /// `code` is the invite code that identifies the member and `group` is the
-    /// new permission level (e.g. `"member"`, `"admin"`). Returns `Ok(true)`
-    /// on success.
+    /// `member_id` identifies the member and `group` is the new permission
+    /// level (`"view"`, `"manager"`, `"maintain"` or `"admin"`). Returns
+    /// `Ok(true)` on success. [`update_member`](Self::update_member) also
+    /// changes the alerts and the deadline, with a typed group.
     ///
     /// # Errors
     ///
@@ -105,7 +188,7 @@ impl WorkspaceResource {
     /// not decode, or [`ApiError::Service`] if the member or group is invalid.
     pub async fn change_member_permissions(
         &self,
-        code: &str,
+        member_id: &str,
         group: &str,
     ) -> Result<bool, ApiError<MemberErrorCode>> {
         let endpoint = Endpoint::workspace_change_member_permissions();
@@ -113,7 +196,7 @@ impl WorkspaceResource {
             .request_builder(&self.client.http_client, &self.client.base_url)
             .json(&json!({
 		"workspaceId": self.id,
-		"code": code,
+		"memberId": member_id,
 		"group": group}))
             .build()?;
         self.client

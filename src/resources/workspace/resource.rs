@@ -2,9 +2,11 @@ use crate::{
     Endpoint,
     http::{
         Client, NoData,
-        errors::{ApiError, WorkspaceErrorCode},
+        errors::{
+            ApiError, AppErrorCode, DatabaseErrorCode, WorkspaceErrorCode,
+        },
     },
-    types::WorkspaceInfo,
+    types::{RuntimeStatsListItem, WorkspaceInfo},
 };
 
 /// A handle to a specific SquareCloud workspace.
@@ -17,7 +19,7 @@ use crate::{
 ///
 /// | Source file | Methods |
 /// |-------------|---------|
-/// | `resource.rs` | info, leave, delete |
+/// | `resource.rs` | info, apps and databases status, leave, delete |
 /// | `applications.rs` | app membership |
 /// | `members.rs` | invite and member management |
 pub struct WorkspaceResource {
@@ -50,6 +52,38 @@ impl WorkspaceResource {
     ) -> Result<WorkspaceInfo, ApiError<WorkspaceErrorCode>> {
         self.client
             .request_endpoint(Endpoint::get_workspace(&self.id))
+            .await?
+            .into_result_t()
+    }
+
+    /// Returns the runtime status of the applications shared in this
+    /// workspace, like [`Client::all_apps_status`] limited to them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] on an API-level error.
+    pub async fn apps_status(
+        &self,
+    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<AppErrorCode>> {
+        self.client
+            .request_endpoint(Endpoint::all_apps_status(Some(&self.id)))
+            .await?
+            .into_result_t()
+    }
+
+    /// Returns the runtime status of the databases shared in this
+    /// workspace, like [`Client::all_database_status`] limited to them.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] on an API-level error.
+    pub async fn databases_status(
+        &self,
+    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<DatabaseErrorCode>> {
+        self.client
+            .request_endpoint(Endpoint::all_database_status(Some(&self.id)))
             .await?
             .into_result_t()
     }

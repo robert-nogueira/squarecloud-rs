@@ -14,6 +14,39 @@ pub enum NetworkCounter {
     Raw(Vec<u64>),
 }
 
+/// The window of resource-usage metrics to fetch.
+///
+/// Passed to
+/// [`AppResource::metrics_range`](crate::resources::AppResource::metrics_range)
+/// and
+/// [`DatabaseResource::metrics_range`](crate::resources::DatabaseResource::metrics_range).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize,
+)]
+#[non_exhaustive]
+pub enum MetricsRange {
+    /// The last 24 hours, one point every 5 minutes (every 10 minutes for
+    /// resources below 512 MB). What `metrics()` returns.
+    #[default]
+    #[serde(rename = "24h")]
+    Day,
+    /// The last 7 days, one point per hour holding the hour's average and
+    /// its peak (`cpu_max`, `ram_max`). Pro and Enterprise plans only; other
+    /// plans and resources below 512 MB get the last 24 hours instead.
+    #[serde(rename = "7d")]
+    Week,
+}
+
+impl MetricsRange {
+    /// The value the API takes in the `range` query parameter.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            MetricsRange::Day => "24h",
+            MetricsRange::Week => "7d",
+        }
+    }
+}
+
 /// Network throughput figures for a running resource.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -78,6 +111,50 @@ pub struct RuntimeStats {
     pub uptime: Option<Timestamp>,
 }
 
+/// Runtime status with plain numbers, as the API sends it with
+/// `?rawData=true`.
+///
+/// Returned by
+/// [`AppResource::status_raw`](crate::resources::AppResource::status_raw)
+/// and
+/// [`DatabaseResource::status_raw`](crate::resources::DatabaseResource::status_raw).
+/// [`RuntimeStats`] holds the same figures formatted for display.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RuntimeStatsRaw {
+    /// CPU usage, as a percentage.
+    pub cpu: f64,
+    /// RAM in use, in megabytes. The allocated memory is not included.
+    pub ram: f64,
+    /// Resource lifecycle state (e.g. `"running"`, `"exited"`).
+    pub status: String,
+    /// Whether the process is currently running.
+    pub running: bool,
+    /// Whether a snapshot restore is queued or running. `status` stays the
+    /// container's own meanwhile.
+    #[serde(default)]
+    pub restoring: bool,
+    /// Disk space in use, in bytes.
+    pub storage: u64,
+    /// Network byte counts.
+    pub network: RawNetwork,
+    /// The UTC timestamp when the process last started. `None` when not
+    /// running.
+    #[serde(with = "jiff::fmt::serde::timestamp::millisecond::optional")]
+    pub uptime: Option<Timestamp>,
+}
+
+/// Network byte counts of a [`RuntimeStatsRaw`], each as
+/// `[bytes_in, bytes_out]`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RawNetwork {
+    /// Bytes transferred since the resource started.
+    pub total: [u64; 2],
+    /// Bytes transferred in the current measurement interval.
+    pub now: [u64; 2],
+}
+
 /// Deserializes a field that the API returns as either a string or a number.
 ///
 /// Used for `cpu`, `ram`, and `storage` in [`RuntimeStats`], which the API
@@ -127,6 +204,18 @@ mod tests {
     use serde_json::json;
 
     use super::{AppNetwork, NetworkCounter, RuntimeStats};
+
+    #[test]
+    fn metrics_range_matches_the_query_values() {
+        use super::MetricsRange;
+        for (range, wire) in
+            [(MetricsRange::Day, "24h"), (MetricsRange::Week, "7d")]
+        {
+            assert_eq!(range.as_str(), wire);
+            assert_eq!(serde_json::to_value(range).unwrap(), json!(wire));
+        }
+        assert_eq!(MetricsRange::default(), MetricsRange::Day);
+    }
 
     #[test]
     fn network_counter_formatted_variant() {

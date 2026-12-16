@@ -1,8 +1,10 @@
 use jiff::Timestamp;
 use serde_json::json;
 use squarecloud::errors::{ApiError, DatabaseErrorCode, SnapshotErrorCode};
-use squarecloud::types::{CredentialType, RestoreState, SnapshotOrigin};
-use wiremock::matchers::{body_json, method, path};
+use squarecloud::types::{
+    CredentialType, MetricsRange, RestoreState, SnapshotOrigin,
+};
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 #[tokio::test]
@@ -483,4 +485,44 @@ async fn database_delete_returns_true() {
     let result = client.database("db-123").delete().await;
     assert!(result.is_ok(), "delete() failed: {:?}", result.err());
     assert!(result.expect("database delete() should return true"));
+}
+
+#[tokio::test]
+async fn database_status_raw_and_week_metrics_send_their_options() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/databases/db-123/status"))
+        .and(query_param("rawData", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "cpu": 2, "ram": 64, "status": "exited", "running": false,
+                "restoring": true, "storage": 0,
+                "network": { "total": [0, 0], "now": [0, 0] },
+                "uptime": null
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/databases/db-123/metrics"))
+        .and(query_param("range", "7d"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [{ "date": "2026-12-16T10:00:00Z", "cpu": 1.0, "ram": 2.0 }]
+        })))
+        .mount(&server)
+        .await;
+
+    let db = client.database("db-123");
+    let stats = db.status_raw().await.expect("status_raw() should decode");
+    assert_eq!((stats.cpu, stats.ram), (2.0, 64.0));
+    assert!(stats.restoring);
+    assert_eq!(stats.uptime, None);
+    let points = db
+        .metrics_range(MetricsRange::Week)
+        .await
+        .expect("metrics_range() should send range=7d");
+    // A point without peaks reads them as None.
+    assert_eq!((points[0].cpu_max, points[0].ram_max), (None, None));
 }

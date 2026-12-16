@@ -12,8 +12,8 @@ use crate::{
     },
     resources::FileResource,
     types::{
-        AppInfo, AppLogs, AppMetrics, LogStream, RealtimeEvent, RuntimeStats,
-        StatusFrame, StatusMerger,
+        AppInfo, AppLogs, AppMetrics, LogStream, MetricsRange, RealtimeEvent,
+        RuntimeStats, RuntimeStatsRaw, StatusFrame, StatusMerger,
     },
 };
 
@@ -330,7 +330,23 @@ impl AppResource {
         &self,
     ) -> Result<RuntimeStats, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::app_status(&self.id))
+            .request_endpoint(Endpoint::app_status(&self.id, false))
+            .await?
+            .into_result_t()
+    }
+
+    /// Same as [`status`](AppResource::status), with plain numbers instead
+    /// of display strings (the API's `?rawData=true`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] on an API-level error.
+    pub async fn status_raw(
+        &self,
+    ) -> Result<RuntimeStatsRaw, ApiError<AppErrorCode>> {
+        self.client
+            .request_endpoint(Endpoint::app_status(&self.id, true))
             .await?
             .into_result_t()
     }
@@ -367,7 +383,28 @@ impl AppResource {
         &self,
     ) -> Result<Vec<AppMetrics>, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::app_metrics(&self.id))
+            .request_endpoint(Endpoint::app_metrics(&self.id, None))
+            .await?
+            .into_result_t()
+    }
+
+    /// Returns resource-usage metrics over `range`.
+    ///
+    /// [`MetricsRange::Week`] returns one point per hour, with the hour's
+    /// average in `cpu`/`ram` and its peak in `cpu_max`/`ram_max`, on Pro
+    /// and Enterprise plans. Other plans and applications below 512 MB get
+    /// the last 24 hours instead of an error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] on an API-level error.
+    pub async fn metrics_range(
+        &self,
+        range: MetricsRange,
+    ) -> Result<Vec<AppMetrics>, ApiError<AppErrorCode>> {
+        self.client
+            .request_endpoint(Endpoint::app_metrics(&self.id, Some(range)))
             .await?
             .into_result_t()
     }

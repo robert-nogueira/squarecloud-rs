@@ -9,6 +9,7 @@ use squarecloud::{
     types::DnsObservation,
     types::DnsRecordType,
     types::FileType,
+    types::MetricsRange,
     types::RealtimeEvent,
     types::RestoreState,
     types::SnapshotOrigin,
@@ -2418,4 +2419,66 @@ async fn realtime_log_prefix_byte_selects_stream_and_is_stripped() {
     };
     assert_eq!(*stream, LogStream::Stderr);
     assert_eq!(line, "stderr line");
+}
+
+#[tokio::test]
+async fn app_status_raw_reads_plain_numbers() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/status"))
+        .and(query_param("rawData", "true"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "cpu": 0.5, "ram": 120.4, "status": "running",
+                "running": true, "storage": 52428800,
+                "network": { "total": [1000, 2000], "now": [10, 20] },
+                "uptime": 1704067200000i64
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let stats = client
+        .app("app-123")
+        .status_raw()
+        .await
+        .expect("status_raw() should send rawData and decode numbers");
+    assert_eq!(
+        (stats.cpu, stats.ram, stats.storage),
+        (0.5, 120.4, 52_428_800)
+    );
+    assert_eq!(stats.network.total, [1000, 2000]);
+    assert_eq!(stats.network.now, [10, 20]);
+    assert!(!stats.restoring);
+    assert_eq!(
+        stats.uptime.map(|at| at.as_millisecond()),
+        Some(1_704_067_200_000)
+    );
+}
+
+#[tokio::test]
+async fn app_metrics_range_week_reads_hourly_peaks() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/metrics"))
+        .and(query_param("range", "7d"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [{
+                "date": "2026-12-16T10:00:00Z", "cpu": 1.5, "cpu_max": 9.25,
+                "ram": 100.0, "ram_max": 180.5, "net": [1, 2],
+                "disk": [3, 4], "storage": 5
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let points = client
+        .app("app-123")
+        .metrics_range(MetricsRange::Week)
+        .await
+        .expect("metrics_range() should send range=7d");
+    assert_eq!(points[0].cpu_max, Some(9.25));
+    assert_eq!(points[0].ram_max, Some(180.5));
 }

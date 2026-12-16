@@ -475,7 +475,7 @@ impl Client {
     pub async fn all_apps_status(
         &self,
     ) -> Result<Vec<RuntimeStatsListItem>, ApiError<AppErrorCode>> {
-        self.request_endpoint(Endpoint::all_apps_status())
+        self.request_endpoint(Endpoint::all_apps_status(None))
             .await?
             .into_result_t()
     }
@@ -532,7 +532,7 @@ impl Client {
     pub async fn all_database_status(
         &self,
     ) -> Result<Vec<RuntimeStatsListItem>, ApiError<DatabaseErrorCode>> {
-        self.request_endpoint(Endpoint::all_database_status())
+        self.request_endpoint(Endpoint::all_database_status(None))
             .await?
             .into_result_t()
     }

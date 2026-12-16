@@ -41,6 +41,10 @@ name = "app_status"
 path = "examples/apps/status.rs"
 
 [[example]]
+name = "app_status_raw"
+path = "examples/apps/status_raw.rs"
+
+[[example]]
 name = "app_logs"
 path = "examples/apps/logs.rs"
 
@@ -55,6 +59,10 @@ path = "examples/apps/realtime_logs.rs"
 [[example]]
 name = "app_metrics"
 path = "examples/apps/metrics.rs"
+
+[[example]]
+name = "app_metrics_range"
+path = "examples/apps/metrics_range.rs"
 
 [[example]]
 name = "app_start"
@@ -181,8 +189,16 @@ name = "database_status"
 path = "examples/database/database_status.rs"
 
 [[example]]
+name = "database_status_raw"
+path = "examples/database/database_status_raw.rs"
+
+[[example]]
 name = "database_metrics"
 path = "examples/database/database_metrics.rs"
+
+[[example]]
+name = "database_metrics_range"
+path = "examples/database/database_metrics_range.rs"
 
 [[example]]
 name = "all_databases_status"
@@ -253,6 +269,14 @@ name = "get_workspace"
 path = "examples/workspaces/get_workspace.rs"
 
 [[example]]
+name = "add_apps"
+path = "examples/workspaces/add_apps.rs"
+
+[[example]]
+name = "workspace_status"
+path = "examples/workspaces/workspace_status.rs"
+
+[[example]]
 name = "get_invite_code"
 path = "examples/workspaces/get_invite_code.rs"
 
@@ -261,12 +285,20 @@ name = "invite_member"
 path = "examples/workspaces/invite_member.rs"
 
 [[example]]
+name = "invite_member_until"
+path = "examples/workspaces/invite_member_until.rs"
+
+[[example]]
 name = "remove_member"
 path = "examples/workspaces/remove_member.rs"
 
 [[example]]
 name = "change_member_permissions"
 path = "examples/workspaces/change_member_permissions.rs"
+
+[[example]]
+name = "update_member"
+path = "examples/workspaces/update_member.rs"
 
 [[example]]
 name = "leave_workspace"

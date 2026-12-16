@@ -2,6 +2,7 @@ pub mod credentials;
 pub mod snapshots;
 
 use super::Endpoint;
+use crate::types::MetricsRange;
 use reqwest::Method;
 
 #[cfg(feature = "__test-utils")]
@@ -121,20 +122,34 @@ impl Endpoint {
             .build()
     }
 
-    pub(crate) fn all_database_status() -> Endpoint {
-        Self::builder("/databases/status", Method::GET).build()
+    pub(crate) fn all_database_status(workspace_id: Option<&str>) -> Endpoint {
+        let b = Self::builder("/databases/status", Method::GET);
+        match workspace_id {
+            Some(id) => b.query("workspaceId", id).build(),
+            None => b.build(),
+        }
     }
 
-    pub(crate) fn database_status(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}/status", Method::GET)
-            .param("database_id", database_id)
-            .build()
+    pub(crate) fn database_status(database_id: &str, raw: bool) -> Endpoint {
+        let b = Self::builder("/databases/{database_id}/status", Method::GET)
+            .param("database_id", database_id);
+        if raw {
+            b.query("rawData", "true").build()
+        } else {
+            b.build()
+        }
     }
 
-    pub(crate) fn database_metrics(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}/metrics", Method::GET)
-            .param("database_id", database_id)
-            .build()
+    pub(crate) fn database_metrics(
+        database_id: &str,
+        range: Option<MetricsRange>,
+    ) -> Endpoint {
+        let b = Self::builder("/databases/{database_id}/metrics", Method::GET)
+            .param("database_id", database_id);
+        match range {
+            Some(range) => b.query("range", range.as_str()).build(),
+            None => b.build(),
+        }
     }
 
     pub(crate) fn edit_database(database_id: &str) -> Endpoint {

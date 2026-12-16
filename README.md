@@ -138,13 +138,13 @@ The [`examples/`](examples/) directory contains one file per method, organized b
 
 | Folder | Covers |
 |---|---|
-| [`apps/`](examples/apps/) | info, status, logs, realtime stream, metrics, start/stop/restart, commit, delete, network, domains, load balancers |
+| [`apps/`](examples/apps/) | info, status (formatted and raw), logs, realtime stream, metrics (24 hours and 7 days), start/stop/restart, commit, delete, network, domains, load balancers |
 | [`env/`](examples/env/) | list, upsert, overwrite, delete |
 | [`files/`](examples/files/) | list, read, write, move, delete |
 | [`snapshots/`](examples/snapshots/) | create, list, restore |
 | [`deployments/`](examples/deployments/) | current deploy, history, webhook integration |
-| [`database/`](examples/database/) | full lifecycle: create, status, metrics, credentials, snapshots, delete |
-| [`workspaces/`](examples/workspaces/) | create, members, permissions, leave, delete |
+| [`database/`](examples/database/) | full lifecycle: create, status (formatted and raw), metrics (24 hours and 7 days), credentials, snapshots, delete |
+| [`workspaces/`](examples/workspaces/) | create, members (invite with a deadline, update group, alerts and deadline), shared apps, status of shared resources, leave, delete |
 | [`blob/`](examples/blob/) | upload, list, delete, account stats |
 
 ```sh

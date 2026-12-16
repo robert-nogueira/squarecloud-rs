@@ -188,4 +188,12 @@ pub struct AppMetrics {
     pub disk: Option<[u64; 2]>,
     /// Disk space in use, in bytes. `None` on a sample without a reading.
     pub storage: Option<u64>,
+    /// The hour's peak CPU usage, as a percentage. Sent only with
+    /// [`MetricsRange::Week`](super::MetricsRange::Week), where `cpu` is the
+    /// hour's average.
+    pub cpu_max: Option<f32>,
+    /// The hour's peak RAM consumption, in megabytes. Sent only with
+    /// [`MetricsRange::Week`](super::MetricsRange::Week), where `ram` is the
+    /// hour's average.
+    pub ram_max: Option<f32>,
 }

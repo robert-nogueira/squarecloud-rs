@@ -5,6 +5,7 @@ pub mod network;
 pub mod snapshots;
 
 use super::Endpoint;
+use crate::types::MetricsRange;
 use reqwest::Method;
 
 #[cfg(feature = "__test-utils")]
@@ -152,8 +153,12 @@ impl Endpoint {
         Self::builder("/apps", Method::POST).build()
     }
 
-    pub(crate) fn all_apps_status() -> Endpoint {
-        Self::builder("/apps/status", Method::GET).build()
+    pub(crate) fn all_apps_status(workspace_id: Option<&str>) -> Endpoint {
+        let b = Self::builder("/apps/status", Method::GET);
+        match workspace_id {
+            Some(id) => b.query("workspaceId", id).build(),
+            None => b.build(),
+        }
     }
 
     pub(crate) fn app_info(app_id: &str) -> Endpoint {
@@ -162,10 +167,14 @@ impl Endpoint {
             .build()
     }
 
-    pub(crate) fn app_status(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/status", Method::GET)
-            .param("app_id", app_id)
-            .build()
+    pub(crate) fn app_status(app_id: &str, raw: bool) -> Endpoint {
+        let b = Self::builder("/apps/{app_id}/status", Method::GET)
+            .param("app_id", app_id);
+        if raw {
+            b.query("rawData", "true").build()
+        } else {
+            b.build()
+        }
     }
 
     pub(crate) fn app_logs(app_id: &str) -> Endpoint {
@@ -221,9 +230,15 @@ impl Endpoint {
         Self::builder("/apps/load-balancers", Method::GET).build()
     }
 
-    pub(crate) fn app_metrics(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/metrics", Method::GET)
-            .param("app_id", app_id)
-            .build()
+    pub(crate) fn app_metrics(
+        app_id: &str,
+        range: Option<MetricsRange>,
+    ) -> Endpoint {
+        let b = Self::builder("/apps/{app_id}/metrics", Method::GET)
+            .param("app_id", app_id);
+        match range {
+            Some(range) => b.query("range", range.as_str()).build(),
+            None => b.build(),
+        }
     }
 }

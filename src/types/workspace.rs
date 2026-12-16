@@ -31,6 +31,82 @@ pub struct WorkspaceMember {
     pub alerts: Option<bool>,
 }
 
+/// A permission group a workspace member can be given.
+///
+/// The owner's own group (`"owner"`) cannot be assigned, so it has no
+/// variant here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum MemberGroup {
+    /// Read-only access.
+    View,
+    /// Monitoring and lifecycle control (start, stop, restart).
+    Manager,
+    /// Developer access: commits, app actions, files, DNS, cache,
+    /// environment variables, and creating and listing snapshots.
+    Maintain,
+    /// Full management, like the owner.
+    Admin,
+}
+
+/// The changes to make to a workspace member, for
+/// [`WorkspaceResource::update_member`].
+///
+/// Only what is set is sent; the rest of the member stays as it is. The
+/// API rejects an update that sets nothing.
+///
+/// ```
+/// use squarecloud::types::{MemberGroup, MemberUpdate};
+///
+/// let update = MemberUpdate::new().group(MemberGroup::Admin).no_expiry();
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct MemberUpdate {
+    pub(crate) group: Option<MemberGroup>,
+    pub(crate) alerts: Option<bool>,
+    /// `Some(None)` removes the deadline.
+    pub(crate) expires_at: Option<Option<Timestamp>>,
+}
+
+impl MemberUpdate {
+    /// An update that changes nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Moves the member to `group`.
+    #[must_use]
+    pub fn group(mut self, group: MemberGroup) -> Self {
+        self.group = Some(group);
+        self
+    }
+
+    /// Turns the workspace alerts on or off for the member. A member who is
+    /// not the owner can only turn their own alerts off.
+    #[must_use]
+    pub fn alerts(mut self, on: bool) -> Self {
+        self.alerts = Some(on);
+        self
+    }
+
+    /// Ends the member's access at `at`, which must be in the future and at
+    /// most 365 days ahead.
+    #[must_use]
+    pub fn expires_at(mut self, at: impl Into<Timestamp>) -> Self {
+        self.expires_at = Some(Some(at.into()));
+        self
+    }
+
+    /// Removes the member's deadline: the access no longer expires.
+    #[must_use]
+    pub fn no_expiry(mut self) -> Self {
+        self.expires_at = Some(None);
+        self
+    }
+}
+
 /// Summary of an application that belongs to a workspace.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
