@@ -45,6 +45,7 @@
 //! | [`types`] | Plain data structs deserialised from API responses. |
 //! | [`ApiError`] / [`errors`] | Errors returned by every API call; one error-code enum per domain. |
 //! | [`CommitError`] | Error type specific to [`resources::AppResource::commit`]. |
+//! | [`jiff`] | The date-time crate behind every timestamp, re-exported so callers build [`jiff::Timestamp`] values without a matching dependency. Built without time-zone data: for local or named zones, depend on `jiff` with its default features. |
 
 // Every API base URL is HTTPS, so a build without a TLS backend could not
 // make a single call.
@@ -67,6 +68,7 @@ pub use http::endpoints::EndpointSpec;
 pub use http::errors;
 pub use http::errors::{ApiError, CommitError, ErrorCode, ServiceErrorCode};
 pub use http::http_client::Client;
+pub use jiff;
 pub use types::{
     ConfigFile, ConfigFileBuilder, ConfigFileError, CredentialType,
     DatabaseType, LogStream, RealtimeEvent, RuntimeVersion, SnapshotScope,

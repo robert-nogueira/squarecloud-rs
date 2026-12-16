@@ -96,6 +96,19 @@ async fn ensure_running(client: &Client, id: &str) -> Result<(), ApiError> {
 
 The catalogue is kept in sync with the live OpenAPI spec by a contract test, so upstream code renames surface as test failures instead of silent `Unknown`s.
 
+## Dates and times
+
+Timestamps are [`jiff::Timestamp`](https://docs.rs/jiff/1/jiff/struct.Timestamp.html) values, and the crate re-exports `jiff` as `squarecloud::jiff`. The network methods take a time window as a `Timestamp` or a `jiff::ZonedDateTime`:
+
+```rust
+use squarecloud::jiff::{SignedDuration, Timestamp};
+
+let end = Timestamp::now();
+let logs = client.app("application_id").network_logs(end - SignedDuration::from_hours(24), end).await?;
+```
+
+The re-export is built without time-zone data, so a `ZonedDateTime` made through it is in UTC. To work in local or named zones (`in_tz("America/Sao_Paulo")`), add `jiff = "1"` with its default features to your own `Cargo.toml`; Cargo merges the features and the re-export gains them too.
+
 ## Realtime log streaming
 
 `AppResource::realtime()` returns a live SSE stream of log, status, and system events:

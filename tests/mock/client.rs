@@ -86,8 +86,8 @@ async fn service_status_reads_components_services_and_incidents() {
         .await
         .expect("service_status() should succeed with mocked 200");
     assert_eq!(
-        status.checked_at.map(|at| at.to_rfc3339()).as_deref(),
-        Some("2026-12-16T10:00:00+00:00")
+        status.checked_at.map(|at| at.to_string()).as_deref(),
+        Some("2026-12-16T10:00:00Z")
     );
     assert!(status.stale);
     assert_eq!(status.components[0].status, HealthState::Degraded);

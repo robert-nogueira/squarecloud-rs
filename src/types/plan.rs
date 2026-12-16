@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Memory quota details for an account plan.
@@ -28,9 +28,9 @@ pub struct Plan {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        with = "chrono::serde::ts_milliseconds_option"
+        with = "jiff::fmt::serde::timestamp::millisecond::optional"
     )]
-    pub duration: Option<DateTime<Utc>>,
+    pub duration: Option<Timestamp>,
     /// The plan's due day (1 to 31, Brasília time): each period ends on
     /// this day, or on the last day of a month that does not have it.
     /// `None` on plans that have not renewed since the API introduced it;

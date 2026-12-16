@@ -9,8 +9,6 @@
 [advisories]
 # Advisories accepted on purpose, each as
 # { id = "RUSTSEC-YYYY-NNNN", reason = "..." }.
-ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained but has no known vulnerability and no maintained drop-in replacement; dropping it changes the public types" },
-]
+ignore = []
 unmaintained = "all"
 yanked = "warn"

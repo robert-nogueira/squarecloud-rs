@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -53,7 +53,7 @@ pub struct NetworkErrorByStatus {
 #[non_exhaustive]
 pub struct NetworkErrorTimeseries {
     /// The UTC timestamp that opens this time bucket.
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     /// Error count per status code within this bucket, keyed by the status
     /// code as a string (e.g. `"502"`).
     pub buckets: HashMap<String, u64>,
@@ -181,7 +181,7 @@ pub struct NetworkPerformanceSummary {
 #[non_exhaustive]
 pub struct NetworkPerformanceTimeseries {
     /// The UTC timestamp that opens this time bucket.
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     /// Number of requests in this bucket.
     pub requests: u64,
     /// Edge latency percentiles for this bucket.
@@ -296,7 +296,7 @@ pub struct NetworkPerformance {
 #[non_exhaustive]
 pub struct NetworkLogEntry {
     /// The UTC timestamp of the request.
-    pub timestamp: DateTime<Utc>,
+    pub timestamp: Timestamp,
     /// The client's IP address, if available.
     pub ip: Option<String>,
     /// The client's ISO 3166-1 alpha-2 country code, if known.
@@ -336,13 +336,13 @@ pub struct NetworkLogEntry {
 #[serde(untagged)]
 enum NetworkLogWire {
     Nested {
-        timestamp: DateTime<Utc>,
+        timestamp: Timestamp,
         client: NetworkLogClient,
         request: NetworkLogRequest,
         response: NetworkLogResponse,
     },
     Flat {
-        timestamp: DateTime<Utc>,
+        timestamp: Timestamp,
         #[serde(flatten)]
         client: NetworkLogClient,
         #[serde(flatten)]

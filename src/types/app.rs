@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::http::Client;
@@ -79,7 +79,7 @@ pub struct AppInfo {
     #[serde(default, rename = "desc")]
     pub description: Option<String>,
     /// The UTC timestamp when the application was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 impl AppInfo {
@@ -91,6 +91,8 @@ impl AppInfo {
 
 #[cfg(test)]
 mod tests {
+    use jiff::Timestamp;
+
     use super::{AppInfo, AppLanguage, UploadedApp};
     use crate::http::Client;
 
@@ -129,7 +131,7 @@ mod tests {
             domain: None,
             custom: None,
             description: None,
-            created_at: chrono::Utc::now(),
+            created_at: Timestamp::now(),
         };
         let resource = info.into_resource(client());
         assert_eq!(resource.id, "app-xyz");
@@ -170,7 +172,7 @@ pub struct AppDomain {
 #[non_exhaustive]
 pub struct AppMetrics {
     /// The UTC timestamp this sample covers.
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     /// CPU usage as a percentage at this point in time.
     pub cpu: f32,
     /// RAM consumption in megabytes at this point in time.

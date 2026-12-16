@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde_json::json;
 use squarecloud::errors::{ApiError, DatabaseErrorCode, SnapshotErrorCode};
 use squarecloud::types::{CredentialType, RestoreState, SnapshotOrigin};
@@ -401,11 +401,11 @@ async fn database_restore_status_reports_failure_code() {
     assert_eq!(status.code, Some(SnapshotErrorCode::SnapshotCorrupt));
     assert_eq!(
         status.started_at,
-        DateTime::<Utc>::from_timestamp_millis(1_760_900_000_000)
+        Timestamp::from_millisecond(1_760_900_000_000).ok()
     );
     assert_eq!(
         status.finished_at,
-        DateTime::<Utc>::from_timestamp_millis(1_760_900_060_000)
+        Timestamp::from_millisecond(1_760_900_060_000).ok()
     );
 }
 

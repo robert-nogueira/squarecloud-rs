@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{http::Client, resources::DatabaseResource};
@@ -14,7 +14,7 @@ use crate::{http::Client, resources::DatabaseResource};
 #[non_exhaustive]
 pub struct DatabaseMetrics {
     /// The UTC timestamp this sample covers.
-    pub date: DateTime<Utc>,
+    pub date: Timestamp,
     /// CPU usage as a percentage at this point in time.
     pub cpu: f32,
     /// RAM usage as a percentage at this point in time.
@@ -74,7 +74,7 @@ pub struct DatabaseInfo {
     #[serde(default)]
     pub port: Option<u16>,
     /// The UTC timestamp when the database was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Condensed database metadata as returned inside the `me` response.
@@ -93,7 +93,7 @@ pub struct DatabaseSummary {
     /// The data-centre cluster the database is hosted on.
     pub cluster: String,
     /// The UTC timestamp when the database was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Full details for a provisioned database.

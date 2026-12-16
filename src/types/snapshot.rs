@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::http::errors::SnapshotErrorCode;
@@ -38,7 +38,7 @@ pub struct Snapshot {
     /// Size of the snapshot archive in bytes.
     pub size: u64,
     /// The UTC timestamp of the last modification to this snapshot.
-    pub modified: DateTime<Utc>,
+    pub modified: Timestamp,
     /// The signed query string used to compose the download URL.
     pub key: String,
     /// The snapshot's storage version. Pass it as `version_id` to
@@ -121,11 +121,17 @@ pub struct RestoreStatus {
     #[serde(default)]
     pub code: Option<SnapshotErrorCode>,
     /// When the restore started.
-    #[serde(default, with = "chrono::serde::ts_milliseconds_option")]
-    pub started_at: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        with = "jiff::fmt::serde::timestamp::millisecond::optional"
+    )]
+    pub started_at: Option<Timestamp>,
     /// When the restore ended, once it succeeded or failed.
-    #[serde(default, with = "chrono::serde::ts_milliseconds_option")]
-    pub finished_at: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        with = "jiff::fmt::serde::timestamp::millisecond::optional"
+    )]
+    pub finished_at: Option<Timestamp>,
 }
 
 /// The state of a snapshot restore, as reported by

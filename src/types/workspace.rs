@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::{http::Client, resources::WorkspaceResource};
@@ -17,14 +17,14 @@ pub struct WorkspaceMember {
     pub group: String,
     /// The UTC timestamp when this member joined the workspace.
     #[serde(rename = "joinedAt")]
-    pub joined_at: DateTime<Utc>,
+    pub joined_at: Timestamp,
     /// When the member's access ends. `None` when it does not expire.
     #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// The member's last activity. The API sends it only to the owner and
     /// to active admins; `None` otherwise or when unknown.
     #[serde(default)]
-    pub last_active_at: Option<DateTime<Utc>>,
+    pub last_active_at: Option<Timestamp>,
     /// Whether the member gets the workspace alerts. The API sends it only
     /// on the caller's own row and to the owner; `None` otherwise.
     #[serde(default)]
@@ -74,7 +74,7 @@ pub struct WorkspaceInfo {
     pub applications: Vec<WorkspaceApp>,
     /// The UTC timestamp when the workspace was created.
     #[serde(rename = "createdAt")]
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// The owner's databases shared with the workspace.
     #[serde(default)]
     pub databases: Vec<WorkspaceDatabase>,
@@ -160,7 +160,7 @@ impl NewWorkspace {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
+    use jiff::Timestamp;
 
     use super::{NewWorkspace, WorkspaceInfo};
     use crate::http::Client;
@@ -173,7 +173,7 @@ mod tests {
             owner: "owner-id".to_string(),
             members: vec![],
             applications: vec![],
-            created_at: Utc::now(),
+            created_at: Timestamp::now(),
             databases: vec![],
             icon: None,
             owner_features: None,

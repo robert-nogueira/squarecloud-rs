@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::{database::DatabaseSummary, plan::Plan};
@@ -24,7 +24,7 @@ pub struct AppSummary {
     /// The data-centre cluster the application is hosted on.
     pub cluster: String,
     /// The UTC timestamp when the application was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// The authenticated user's profile fields.
@@ -42,7 +42,7 @@ pub struct UserInfo {
     /// The active subscription plan and its resource limits.
     pub plan: Plan,
     /// The UTC timestamp when the account was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// Full account information returned by `me`.

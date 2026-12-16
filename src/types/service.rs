@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// The operational status of the SquareCloud platform.
@@ -18,7 +18,7 @@ pub struct ServiceStatus {
     pub message: String,
     /// When the status was last checked.
     #[serde(default)]
-    pub checked_at: Option<DateTime<Utc>>,
+    pub checked_at: Option<Timestamp>,
     /// Whether the status is older than it should be, because the last
     /// check could not refresh it.
     #[serde(default)]
@@ -136,11 +136,11 @@ pub struct ServiceIncident {
     /// The state of what the incident affects.
     pub status: HealthState,
     /// When the incident started.
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     /// When a maintenance is expected to end. `None` when no end was
     /// announced.
     #[serde(default)]
-    pub ends_at: Option<DateTime<Utc>>,
+    pub ends_at: Option<Timestamp>,
     /// Names of the affected components.
     #[serde(default)]
     pub affected: Vec<String>,
@@ -150,5 +150,5 @@ pub struct ServiceIncident {
     pub update: Option<String>,
     /// When the latest update was posted.
     #[serde(default)]
-    pub updated_at: Option<DateTime<Utc>>,
+    pub updated_at: Option<Timestamp>,
 }

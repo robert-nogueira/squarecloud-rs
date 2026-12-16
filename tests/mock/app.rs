@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
+use jiff::Timestamp;
 use serde_json::json;
 use squarecloud::{
     ApiError, CommitError, LogStream,
@@ -49,7 +49,7 @@ async fn app_info_matches_uploaded() {
     assert_eq!(info.ram, 512);
     assert!(!info.language.is_empty());
     assert_eq!(info.description.as_deref(), Some("test bot"));
-    assert_eq!(info.created_at.to_rfc3339(), "2024-01-01T00:00:00+00:00");
+    assert_eq!(info.created_at.to_string(), "2024-01-01T00:00:00Z");
 }
 
 #[tokio::test]
@@ -303,10 +303,10 @@ async fn app_analytics_returns_analytics() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let analytics = client
@@ -335,10 +335,10 @@ async fn app_analytics_reads_items_without_type_or_date() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let analytics = client
@@ -383,10 +383,10 @@ async fn app_analytics_filtered_sends_filters_and_parses_new_breakdowns() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let filters = AnalyticsFilters::new().country("BR").status("404");
@@ -412,10 +412,10 @@ async fn app_analytics_invalid_time_range() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let start: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let end: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     match client.app("app-123").analytics(start, end).await {
@@ -571,10 +571,10 @@ async fn app_network_errors_returns_result() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let result = client
@@ -615,10 +615,10 @@ async fn app_network_errors_reads_the_api_shape() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let errors = client
@@ -650,10 +650,10 @@ async fn app_network_errors_without_data_is_empty() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let errors = client
@@ -685,10 +685,10 @@ async fn app_network_errors_rejects_a_non_numeric_status() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     match client
@@ -725,10 +725,10 @@ async fn app_network_errors_include_4xx() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let result = client.app("app-123").network_errors(true, start, end).await;
@@ -750,10 +750,10 @@ async fn app_network_errors_invalid_time_range() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let start: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let end: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     match client
@@ -800,14 +800,45 @@ async fn app_network_logs_returns_vec() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let result = client.app("app-123").network_logs(start, end).await;
     assert!(result.is_ok(), "network_logs() failed: {:?}", result.err());
+}
+
+#[tokio::test]
+async fn app_network_logs_sends_a_zoned_window_in_utc_whole_seconds() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/logs"))
+        .and(query_param("start", "2026-07-08T03:00:00Z"))
+        .and(query_param("end", "2026-07-09T00:00:00Z"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": []
+        })))
+        .mount(&server)
+        .await;
+
+    // Midnight at UTC-3, given with a fraction the query drops.
+    let start: Timestamp = "2026-07-08T03:00:00.750Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let start = start
+        .to_zoned_datetime(jiff::tz::TimeZone::fixed(jiff::tz::offset(-3)));
+    let end: Timestamp = "2026-07-09T00:00:00Z"
+        .parse()
+        .expect("hardcoded RFC3339 timestamp");
+    let logs = client
+        .app("app-123")
+        .network_logs(&start, end)
+        .await
+        .expect("network_logs() should accept a zoned start");
+    assert!(logs.is_empty());
 }
 
 #[tokio::test]
@@ -846,10 +877,10 @@ async fn app_network_logs_reads_grouped_entries() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let logs = client
@@ -881,10 +912,10 @@ async fn app_network_logs_rejects_an_entry_in_neither_shape() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let result = client.app("app-123").network_logs(start, end).await;
@@ -905,10 +936,10 @@ async fn app_network_logs_invalid_time_range() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let start: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let end: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     match client.app("app-123").network_logs(start, end).await {
@@ -940,10 +971,10 @@ async fn app_network_performance_returns_result() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let result = client.app("app-123").network_performance(start, end).await;
@@ -990,10 +1021,10 @@ async fn app_network_performance_reads_fractional_and_missing_latencies() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let perf = client
@@ -1035,10 +1066,10 @@ async fn app_network_performance_without_data_is_empty() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let start: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let end: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     let perf = client
@@ -1061,10 +1092,10 @@ async fn app_network_performance_invalid_time_range() {
         .mount(&server)
         .await;
 
-    let start: DateTime<Utc> = "2026-07-09T00:00:00Z"
+    let start: Timestamp = "2026-07-09T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
-    let end: DateTime<Utc> = "2026-07-08T00:00:00Z"
+    let end: Timestamp = "2026-07-08T00:00:00Z"
         .parse()
         .expect("hardcoded RFC3339 timestamp");
     match client.app("app-123").network_performance(start, end).await {
@@ -1785,7 +1816,7 @@ async fn app_restore_status_reports_running_step() {
     assert_eq!(status.step.as_deref(), Some("unzip"));
     assert_eq!(
         status.started_at,
-        DateTime::<Utc>::from_timestamp_millis(1_760_900_000_000)
+        Timestamp::from_millisecond(1_760_900_000_000).ok()
     );
     assert_eq!(status.finished_at, None);
     assert_eq!(status.code, None);

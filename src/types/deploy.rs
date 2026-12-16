@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// How a deployment was triggered.
@@ -44,7 +44,7 @@ pub struct Deploy {
     /// The deployment lifecycle stage.
     pub state: Option<String>,
     /// The UTC timestamp when this deployment was recorded.
-    pub date: Option<DateTime<Utc>>,
+    pub date: Option<Timestamp>,
     /// How the deployment was triggered.
     pub source: Option<DeploySource>,
     /// The Git branch checked out. Present only on `clone`-state events.

@@ -1,5 +1,5 @@
-use chrono::{Duration, Utc};
 use futures_util::StreamExt;
+use jiff::{SignedDuration, Timestamp};
 use squarecloud::{
     ApiError,
     errors::SnapshotErrorCode,
@@ -166,8 +166,8 @@ async fn app_analytics_returns_analytics() {
     crate::throttle().await;
     let app_id = crate::shared_app_id();
     let client = crate::client();
-    let end = Utc::now();
-    let start = end - Duration::days(7);
+    let end = Timestamp::now();
+    let start = end - SignedDuration::from_hours(7 * 24);
     client
         .app(app_id)
         .analytics(start, end)
@@ -200,8 +200,8 @@ async fn app_network_errors_returns_result() {
     crate::throttle().await;
     let app_id = crate::shared_app_id();
     let client = crate::client();
-    let end = Utc::now();
-    let start = end - Duration::days(7);
+    let end = Timestamp::now();
+    let start = end - SignedDuration::from_hours(7 * 24);
     client
         .app(app_id)
         .network_errors(false, start, end)
@@ -221,8 +221,8 @@ async fn app_network_logs_returns_vec() {
     crate::throttle().await;
     let app_id = crate::shared_app_id();
     let client = crate::client();
-    let end = Utc::now();
-    let start = end - Duration::days(7);
+    let end = Timestamp::now();
+    let start = end - SignedDuration::from_hours(7 * 24);
     client
         .app(app_id)
         .network_logs(start, end)
@@ -237,8 +237,8 @@ async fn app_network_performance_returns_result() {
     crate::throttle().await;
     let app_id = crate::shared_app_id();
     let client = crate::client();
-    let end = Utc::now();
-    let start = end - Duration::days(7);
+    let end = Timestamp::now();
+    let start = end - SignedDuration::from_hours(7 * 24);
     client
         .app(app_id)
         .network_performance(start, end)

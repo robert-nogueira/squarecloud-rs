@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 
 /// An event received from the application's realtime log stream.
@@ -75,7 +75,7 @@ pub struct RealtimeStatus {
     pub block_io: RealtimeBlockIo,
     /// When the container process started. `None` only if no complete frame
     /// has been received yet (see [`cpu_limit`](Self::cpu_limit)).
-    pub uptime: Option<DateTime<Utc>>,
+    pub uptime: Option<Timestamp>,
 }
 
 /// RAM usage in megabytes, from a [`RealtimeStatus`] frame.
@@ -155,8 +155,11 @@ pub(crate) struct StatusFrame {
     net_io: RealtimeNetIo,
     #[serde(rename = "bIO")]
     block_io: RealtimeBlockIo,
-    #[serde(default, with = "chrono::serde::ts_milliseconds_option")]
-    uptime: Option<DateTime<Utc>>,
+    #[serde(
+        default,
+        with = "jiff::fmt::serde::timestamp::millisecond::optional"
+    )]
+    uptime: Option<Timestamp>,
 }
 
 /// Accumulates the constant fields carried by the first complete `status`
@@ -165,7 +168,7 @@ pub(crate) struct StatusFrame {
 pub(crate) struct StatusMerger {
     cpu_limit: Option<f64>,
     status: Option<String>,
-    uptime: Option<DateTime<Utc>>,
+    uptime: Option<Timestamp>,
 }
 
 impl StatusMerger {

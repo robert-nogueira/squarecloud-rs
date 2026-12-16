@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Options for a blob upload request.
@@ -78,7 +78,7 @@ pub struct BlobObject {
     pub url: Option<String>,
     /// When the object will be deleted, if it expires.
     #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// SHA-256 of the stored object, in hex.
     pub sha256: String,
     /// `true` when the upload replaced an object with the same name.
@@ -94,9 +94,9 @@ pub struct BlobListItem {
     /// Size in bytes.
     pub size: u64,
     /// Timestamp when the object was created.
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
     /// Timestamp when the object will expire, if applicable.
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
     /// Whether the object is private.
     pub private: bool,
     /// Public URL of the object, or `None` for a private object.

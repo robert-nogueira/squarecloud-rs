@@ -95,8 +95,8 @@ async fn workspace_info_reads_databases_icon_and_member_details() {
         .expect("info() should succeed with mocked 200");
     let owner = &info.members[0];
     assert_eq!(
-        owner.expires_at.map(|at| at.to_rfc3339()).as_deref(),
-        Some("2027-01-01T00:00:00+00:00")
+        owner.expires_at.map(|at| at.to_string()).as_deref(),
+        Some("2027-01-01T00:00:00Z")
     );
     assert_eq!(owner.last_active_at, None);
     assert_eq!(owner.alerts, Some(true));

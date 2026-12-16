@@ -1,4 +1,4 @@
-use chrono::{DateTime, SecondsFormat, Utc};
+use jiff::Timestamp;
 use serde_json::json;
 
 use crate::{
@@ -15,6 +15,11 @@ use crate::{
 
 use super::AppResource;
 
+/// The query form of a window bound: RFC 3339 in UTC, fraction dropped.
+fn query_time(at: Timestamp) -> String {
+    format!("{at:.0}")
+}
+
 impl AppResource {
     /// Returns edge-network analytics for the application over a time window.
     ///
@@ -22,14 +27,20 @@ impl AppResource {
     /// empty vectors when the requested window precedes the application's
     /// creation date.
     ///
+    /// `start` and `end` take a [`Timestamp`] or a
+    /// [`jiff::ZonedDateTime`]; they are sent in UTC, in whole seconds.
+    /// The crate's own `jiff` has no time-zone data, so a window in a
+    /// local or named zone needs a `jiff` dependency with its default
+    /// features.
+    ///
     /// # Errors
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn analytics(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: impl Into<Timestamp>,
+        end: impl Into<Timestamp>,
     ) -> Result<Analytics, ApiError<NetworkErrorCode>> {
         self.analytics_filtered(start, end, AnalyticsFilters::default())
             .await
@@ -41,6 +52,8 @@ impl AppResource {
     /// breakdowns at once (e.g. filtering by country restricts the paths,
     /// browsers and IPs tables to that country's traffic).
     ///
+    /// `start` and `end` are read as in [`analytics`](Self::analytics).
+    ///
     /// # Errors
     ///
     /// Returns [`ApiError::Service`] with [`NetworkErrorCode::InvalidFilter`]
@@ -49,15 +62,15 @@ impl AppResource {
     /// decode.
     pub async fn analytics_filtered(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: impl Into<Timestamp>,
+        end: impl Into<Timestamp>,
         filters: AnalyticsFilters,
     ) -> Result<Analytics, ApiError<NetworkErrorCode>> {
         self.client
             .request_endpoint(Endpoint::get_app_analytics(
                 &self.id,
-                &start.to_rfc3339_opts(SecondsFormat::Secs, true),
-                &end.to_rfc3339_opts(SecondsFormat::Secs, true),
+                &query_time(start.into()),
+                &query_time(end.into()),
                 &filters,
             ))
             .await?
@@ -125,6 +138,8 @@ impl AppResource {
     ///
     /// Requires a Pro or Enterprise plan.
     ///
+    /// `start` and `end` are read as in [`analytics`](Self::analytics).
+    ///
     /// # Errors
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
@@ -132,15 +147,15 @@ impl AppResource {
     pub async fn network_errors(
         &self,
         include_4xx: bool,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: impl Into<Timestamp>,
+        end: impl Into<Timestamp>,
     ) -> Result<NetworkErrors, ApiError<NetworkErrorCode>> {
         self.client
             .request_endpoint(Endpoint::network_errors(
                 &self.id,
                 include_4xx,
-                &start.to_rfc3339_opts(SecondsFormat::Secs, true),
-                &end.to_rfc3339_opts(SecondsFormat::Secs, true),
+                &query_time(start.into()),
+                &query_time(end.into()),
             ))
             .await?
             .into_result_t()
@@ -153,20 +168,22 @@ impl AppResource {
     ///
     /// The API retains logs for a maximum of 7 days.
     ///
+    /// `start` and `end` are read as in [`analytics`](Self::analytics).
+    ///
     /// # Errors
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn network_logs(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: impl Into<Timestamp>,
+        end: impl Into<Timestamp>,
     ) -> Result<Vec<NetworkLogEntry>, ApiError<NetworkErrorCode>> {
         self.client
             .request_endpoint(Endpoint::network_logs(
                 &self.id,
-                &start.to_rfc3339_opts(SecondsFormat::Secs, true),
-                &end.to_rfc3339_opts(SecondsFormat::Secs, true),
+                &query_time(start.into()),
+                &query_time(end.into()),
             ))
             .await?
             .into_result_t()
@@ -180,20 +197,22 @@ impl AppResource {
     ///
     /// Maximum window is 7 days.
     ///
+    /// `start` and `end` are read as in [`analytics`](Self::analytics).
+    ///
     /// # Errors
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn network_performance(
         &self,
-        start: DateTime<Utc>,
-        end: DateTime<Utc>,
+        start: impl Into<Timestamp>,
+        end: impl Into<Timestamp>,
     ) -> Result<NetworkPerformance, ApiError<NetworkErrorCode>> {
         self.client
             .request_endpoint(Endpoint::network_performance(
                 &self.id,
-                &start.to_rfc3339_opts(SecondsFormat::Secs, true),
-                &end.to_rfc3339_opts(SecondsFormat::Secs, true),
+                &query_time(start.into()),
+                &query_time(end.into()),
             ))
             .await?
             .into_result_t()

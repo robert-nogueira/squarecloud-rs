@@ -1,4 +1,4 @@
-use chrono::{DateTime, TimeZone, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// The raw content of a file read from an application's filesystem.
@@ -90,14 +90,12 @@ pub struct FileInfo {
         rename = "lastModified",
         default
     )]
-    pub last_modified: Option<DateTime<Utc>>,
+    pub last_modified: Option<Timestamp>,
 }
 
 /// Deserializes a millisecond timestamp that the API may send as either an
 /// integer or a float (e.g. `1783269964121.6409`).
-fn deserialize_ms_option<'de, D>(
-    d: D,
-) -> Result<Option<DateTime<Utc>>, D::Error>
+fn deserialize_ms_option<'de, D>(d: D) -> Result<Option<Timestamp>, D::Error>
 where
     D: Deserializer<'de>,
 {
@@ -106,7 +104,7 @@ where
     struct V;
 
     impl<'de> Visitor<'de> for V {
-        type Value = Option<DateTime<Utc>>;
+        type Value = Option<Timestamp>;
 
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
             write!(f, "a unix timestamp in milliseconds or null")
@@ -117,15 +115,17 @@ where
         }
 
         fn visit_i64<E: Error>(self, v: i64) -> Result<Self::Value, E> {
-            Ok(Utc.timestamp_millis_opt(v).single())
+            Ok(Timestamp::from_millisecond(v).ok())
         }
 
         fn visit_u64<E: Error>(self, v: u64) -> Result<Self::Value, E> {
-            Ok(Utc.timestamp_millis_opt(v as i64).single())
+            Ok(i64::try_from(v)
+                .ok()
+                .and_then(|v| Timestamp::from_millisecond(v).ok()))
         }
 
         fn visit_f64<E: Error>(self, v: f64) -> Result<Self::Value, E> {
-            Ok(Utc.timestamp_millis_opt(v as i64).single())
+            Ok(Timestamp::from_millisecond(v as i64).ok())
         }
 
         fn visit_some<D2: Deserializer<'de>>(
@@ -188,6 +188,28 @@ mod tests {
             "lastModified": 1_783_269_964_121.640_9_f64
         }));
         assert!(fi.last_modified.is_some());
+    }
+
+    #[test]
+    fn last_modified_keeps_the_exact_millisecond() {
+        let fi = parse(json!({
+            "name": "f", "type": "file",
+            "lastModified": 1_700_000_000_123_u64
+        }));
+        assert_eq!(
+            fi.last_modified.map(|at| at.as_millisecond()),
+            Some(1_700_000_000_123)
+        );
+    }
+
+    #[test]
+    fn last_modified_out_of_range_becomes_none() {
+        for ms in [json!(u64::MAX), json!(i64::MAX), json!(1e300_f64)] {
+            let fi = parse(json!({
+                "name": "f", "type": "file", "lastModified": ms
+            }));
+            assert!(fi.last_modified.is_none(), "{ms}");
+        }
     }
 
     #[test]

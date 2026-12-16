@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 
 /// A network throughput counter that the API returns as either a formatted
@@ -74,8 +74,8 @@ pub struct RuntimeStats {
     /// Network throughput statistics.
     pub network: AppNetwork,
     /// The UTC timestamp when the process last started. `null` when not running.
-    #[serde(with = "chrono::serde::ts_milliseconds_option")]
-    pub uptime: Option<DateTime<Utc>>,
+    #[serde(with = "jiff::fmt::serde::timestamp::millisecond::optional")]
+    pub uptime: Option<Timestamp>,
 }
 
 /// Deserializes a field that the API returns as either a string or a number.
