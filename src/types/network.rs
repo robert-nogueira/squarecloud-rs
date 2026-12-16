@@ -8,6 +8,7 @@ use serde_json::Value;
 ///
 /// Part of [`NetworkErrorSummary`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NetworkErrorByClass {
     /// Number of 4xx client errors. Present only when `include_4xx` was
     /// set on the request.
@@ -22,6 +23,7 @@ pub struct NetworkErrorByClass {
 ///
 /// Part of [`NetworkErrors`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NetworkErrorSummary {
     /// Total error count across all classes.
     pub total: u64,
@@ -34,6 +36,7 @@ pub struct NetworkErrorSummary {
 /// Used in [`NetworkErrors::by_status`] and
 /// [`NetworkErrorPath::by_status`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NetworkErrorByStatus {
     /// The HTTP status code.
     pub status: u16,
@@ -47,6 +50,7 @@ pub struct NetworkErrorByStatus {
 ///
 /// Part of [`NetworkErrors::timeseries`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NetworkErrorTimeseries {
     /// The UTC timestamp that opens this time bucket.
     pub date: DateTime<Utc>,
@@ -61,12 +65,13 @@ pub struct NetworkErrorTimeseries {
 ///
 /// Part of [`NetworkErrors::top_paths`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NetworkErrorPath {
     /// The request URI path.
     pub path: String,
-    /// The HTTP method used (e.g. `"GET"`). Empty when the API has none.
-    #[serde(default, deserialize_with = "super::lenient::string_or_empty")]
-    pub method: String,
+    /// The HTTP method used (e.g. `"GET"`), when the API has one.
+    #[serde(default)]
+    pub method: Option<String>,
     /// Total errors on this path.
     pub total: u64,
     /// Breakdown by individual status code, ordered by status. The API
@@ -116,6 +121,7 @@ fn status_counts<'de, D: serde::Deserializer<'de>>(
 /// has no data.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkErrors {
     /// Aggregate totals for the analysis window.
     pub summary: NetworkErrorSummary,
@@ -134,19 +140,21 @@ pub struct NetworkErrors {
 ///
 /// Used in [`NetworkPerformanceSummary`] and
 /// [`NetworkPerformanceTimeseries`]. The API sends fractional milliseconds,
-/// rounded here, and no value for a window without requests, read as 0.
+/// rounded here, and no value for a window without requests, read as
+/// `None`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct LatencyPercentiles {
     /// Median (50th percentile) latency in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p50: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p50: Option<u32>,
     /// 95th percentile latency in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p95: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p95: Option<u32>,
     /// 99th percentile latency in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p99: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p99: Option<u32>,
 }
 
 /// Aggregate latency summary for the analysis window.
@@ -154,6 +162,7 @@ pub struct LatencyPercentiles {
 /// Part of [`NetworkPerformance`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkPerformanceSummary {
     /// Edge (CDN) latency percentiles.
     pub edge: LatencyPercentiles,
@@ -165,9 +174,11 @@ pub struct NetworkPerformanceSummary {
 
 /// Latency data for a single time bucket.
 ///
-/// Part of [`NetworkPerformance::timeseries`].
+/// Part of [`NetworkPerformance::timeseries`]. A `date` the API leaves out
+/// reads as the Unix epoch.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkPerformanceTimeseries {
     /// The UTC timestamp that opens this time bucket.
     pub date: DateTime<Utc>,
@@ -182,19 +193,21 @@ pub struct NetworkPerformanceTimeseries {
 /// Per-country latency statistics.
 ///
 /// Part of [`NetworkPerformance::countries`]. The `country_code` field
-/// holds the ISO 3166-1 alpha-2 country code (JSON key `"type"`).
+/// holds the ISO 3166-1 alpha-2 country code (JSON key `"type"`), empty if
+/// the API leaves it out.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkPerformanceCountry {
     /// ISO 3166-1 alpha-2 country code.
     #[serde(rename = "type")]
     pub country_code: String,
     /// Median latency for requests from this country in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p50: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p50: Option<u32>,
     /// 95th percentile latency in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p95: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p95: Option<u32>,
     /// Number of requests from this country.
     pub requests: u64,
 }
@@ -202,43 +215,45 @@ pub struct NetworkPerformanceCountry {
 /// Per-datacenter (colo) latency statistics.
 ///
 /// Part of [`NetworkPerformance::colos`]. The `colo_id` field holds the
-/// Cloudflare datacenter identifier (JSON key `"type"`).
+/// Cloudflare datacenter identifier (JSON key `"type"`), empty if the API
+/// leaves it out.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkPerformanceColo {
     /// Cloudflare datacenter identifier (e.g. `"GRU"`).
     #[serde(rename = "type")]
     pub colo_id: String,
-    /// City where the datacenter is located. Empty when unknown.
-    #[serde(deserialize_with = "super::lenient::string_or_empty")]
-    pub city: String,
-    /// Country where the datacenter is located. Empty when unknown.
-    #[serde(deserialize_with = "super::lenient::string_or_empty")]
-    pub country: String,
+    /// City where the datacenter is located, when known.
+    pub city: Option<String>,
+    /// Country where the datacenter is located, when known.
+    pub country: Option<String>,
     /// Median latency for requests handled by this colo in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p50: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p50: Option<u32>,
     /// 95th percentile latency in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p95: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p95: Option<u32>,
     /// Number of requests handled by this colo.
     pub requests: u64,
 }
 
 /// Latency statistics for a single high-latency request path.
 ///
-/// Part of [`NetworkPerformance::slowest_paths`].
+/// Part of [`NetworkPerformance::slowest_paths`]. A `path` the API leaves
+/// out reads as an empty string.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkPerformancePath {
     /// The request URI path.
     pub path: String,
     /// 95th percentile latency for this path in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p95: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p95: Option<u32>,
     /// 99th percentile latency for this path in milliseconds.
-    #[serde(deserialize_with = "super::lenient::millis")]
-    pub p99: u32,
+    #[serde(default, deserialize_with = "super::lenient::millis")]
+    pub p99: Option<u32>,
     /// Total number of requests to this path.
     pub requests: u64,
 }
@@ -253,6 +268,7 @@ pub struct NetworkPerformancePath {
 /// window has no data.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct NetworkPerformance {
     /// Aggregate latency summary for the analysis window.
     pub summary: NetworkPerformanceSummary,
@@ -277,6 +293,7 @@ pub struct NetworkPerformance {
 /// accepted too.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(from = "NetworkLogWire")]
+#[non_exhaustive]
 pub struct NetworkLogEntry {
     /// The UTC timestamp of the request.
     pub timestamp: DateTime<Utc>,
@@ -406,6 +423,7 @@ impl From<NetworkLogWire> for NetworkLogEntry {
 /// active load balancer: traffic is balanced across them at the edge,
 /// with automatic failover when an application is offline.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LoadBalancer {
     /// The custom domain.
     pub hostname: String,
@@ -415,6 +433,7 @@ pub struct LoadBalancer {
 
 /// One application inside a [`LoadBalancer`] group.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LoadBalancerApp {
     /// The application's unique identifier.
     pub id: String,
@@ -428,6 +447,7 @@ pub struct LoadBalancerApp {
 ///
 /// Returned by [`Client::load_balancers`](crate::Client::load_balancers).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LoadBalancers {
     /// Maximum applications allowed on one domain for the account's plan:
     /// 2 on Standard, 5 on Pro, 10 on Enterprise.

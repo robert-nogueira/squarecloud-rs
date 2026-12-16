@@ -29,7 +29,7 @@ async fn create_workspace_and_delete() {
         .expect("cleanup: workspace delete() should succeed");
     assert!(deleted);
     assert!(!ws.id.is_empty());
-    assert_eq!(ws.name, "squarecloud-rs-test");
+    assert_eq!(ws.name.as_deref(), Some("squarecloud-rs-test"));
 }
 
 #[tokio::test]

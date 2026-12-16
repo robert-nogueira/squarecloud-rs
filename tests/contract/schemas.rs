@@ -417,5 +417,5 @@ async fn workspace_created_example_deserializes_as_new_workspace() {
     let created: NewWorkspace = serde_json::from_value(example.clone())
         .unwrap_or_else(|e| panic!("{e}\n    json: {example}"));
     assert!(!created.id.is_empty());
-    assert!(!created.name.is_empty());
+    assert!(created.name.is_some_and(|name| !name.is_empty()));
 }

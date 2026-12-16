@@ -8,5 +8,8 @@ async fn main() {
         .nth(1)
         .expect("usage: cargo run --example NAME -- <db_id>");
     let snapshot = client.database(&db_id).create_snapshot().await.unwrap();
-    println!("url: {}", snapshot.url);
+    match snapshot.url {
+        Some(url) => println!("url: {url}"),
+        None => println!("created; the key needs snapshots:read for the url"),
+    }
 }

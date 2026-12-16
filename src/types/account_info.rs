@@ -5,6 +5,7 @@ use super::{database::DatabaseSummary, plan::Plan};
 
 /// Condensed application metadata as returned inside the `me` response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AppSummary {
     /// The application's unique identifier.
     pub id: String,
@@ -28,6 +29,7 @@ pub struct AppSummary {
 
 /// The authenticated user's profile fields.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UserInfo {
     /// The account's unique identifier.
     pub id: String,
@@ -45,6 +47,7 @@ pub struct UserInfo {
 ///
 /// Returned by [`Client::me`](crate::Client::me).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AccountInfo {
     /// The authenticated user's profile.
     pub user: UserInfo,

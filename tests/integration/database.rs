@@ -153,8 +153,8 @@ async fn y_database_snapshot_lifecycle() {
         .create_snapshot()
         .await
         .expect("create_snapshot() should succeed");
-    assert!(!snap.url.is_empty());
-    assert!(!snap.key.is_empty());
+    assert!(snap.url.is_some_and(|url| !url.is_empty()));
+    assert!(snap.key.is_some_and(|key| !key.is_empty()));
 
     crate::throttle().await;
     let snapshots = db

@@ -53,6 +53,7 @@ pub enum LogStream {
 /// `RealtimeStatus` you receive already has every field filled in with the
 /// most recently seen value.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct RealtimeStatus {
     /// CPU usage as a percentage (e.g. `12.5` for 12.5%). Can exceed 100 on
     /// multi-core allocations.
@@ -82,6 +83,7 @@ pub struct RealtimeStatus {
 /// Both fields are fractional on the wire (e.g. `13.83`), not whole
 /// megabytes.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct RealtimeRam {
     /// Megabytes currently in use.
     pub used_mb: f64,
@@ -101,6 +103,7 @@ impl<'de> Deserialize<'de> for RealtimeRam {
 
 /// Network throughput for a [`RealtimeStatus`] frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[non_exhaustive]
 pub struct RealtimeNetIo {
     /// Cumulative bytes received since the container started.
     #[serde(rename = "i")]
@@ -115,6 +118,7 @@ pub struct RealtimeNetIo {
 
 /// Instantaneous network throughput, in bytes per second.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[non_exhaustive]
 pub struct RealtimeNetRate {
     /// Bytes received per second.
     #[serde(rename = "i")]
@@ -126,6 +130,7 @@ pub struct RealtimeNetRate {
 
 /// Cumulative disk I/O for a [`RealtimeStatus`] frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[non_exhaustive]
 pub struct RealtimeBlockIo {
     /// Cumulative bytes read from disk since the container started.
     #[serde(rename = "i")]

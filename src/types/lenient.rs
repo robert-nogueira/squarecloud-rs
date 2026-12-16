@@ -5,19 +5,12 @@
 use serde::{Deserialize, Deserializer};
 
 /// A latency in whole milliseconds. The API sends a float, or `null` when
-/// the window had no requests; floats are rounded and `null` becomes 0.
+/// the window had no requests; floats are rounded.
 pub(crate) fn millis<'de, D: Deserializer<'de>>(
     d: D,
-) -> Result<u32, D::Error> {
-    let value = Option::<f64>::deserialize(d)?.unwrap_or(0.0);
-    Ok(value.round().clamp(0.0, f64::from(u32::MAX)) as u32)
-}
-
-/// A string the API may send as `null`, which becomes an empty string.
-pub(crate) fn string_or_empty<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<String, D::Error> {
-    Ok(Option::<String>::deserialize(d)?.unwrap_or_default())
+) -> Result<Option<u32>, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?
+        .map(|value| value.round().clamp(0.0, f64::from(u32::MAX)) as u32))
 }
 
 /// A `[received, sent]` pair from a list of any length: missing entries are
@@ -38,15 +31,12 @@ mod tests {
     use serde_json::json;
 
     #[derive(Deserialize)]
-    struct Millis(#[serde(deserialize_with = "super::millis")] u32);
-
-    #[derive(Deserialize)]
-    struct Text(#[serde(deserialize_with = "super::string_or_empty")] String);
+    struct Millis(#[serde(deserialize_with = "super::millis")] Option<u32>);
 
     #[derive(Deserialize)]
     struct Pair(#[serde(deserialize_with = "super::pair")] [u64; 2]);
 
-    fn millis(v: serde_json::Value) -> u32 {
+    fn millis(v: serde_json::Value) -> Option<u32> {
         serde_json::from_value::<Millis>(v).unwrap().0
     }
 
@@ -55,25 +45,18 @@ mod tests {
     }
 
     #[test]
-    fn millis_rounds_floats_and_maps_null_to_zero() {
-        assert_eq!(millis(json!(12)), 12);
-        assert_eq!(millis(json!(12.4)), 12);
-        assert_eq!(millis(json!(12.5)), 13);
-        assert_eq!(millis(json!(null)), 0);
-        assert_eq!(millis(json!(-3.0)), 0);
-        assert_eq!(millis(json!(1e12)), u32::MAX);
+    fn millis_rounds_floats_and_keeps_null() {
+        assert_eq!(millis(json!(12)), Some(12));
+        assert_eq!(millis(json!(12.4)), Some(12));
+        assert_eq!(millis(json!(12.5)), Some(13));
+        assert_eq!(millis(json!(null)), None);
+        assert_eq!(millis(json!(-3.0)), Some(0));
+        assert_eq!(millis(json!(1e12)), Some(u32::MAX));
     }
 
     #[test]
     fn millis_rejects_a_string() {
         assert!(serde_json::from_value::<Millis>(json!("12")).is_err());
-    }
-
-    #[test]
-    fn string_or_empty_maps_null_to_empty() {
-        let text = |v| serde_json::from_value::<Text>(v).unwrap().0;
-        assert_eq!(text(json!("GET")), "GET");
-        assert_eq!(text(json!(null)), "");
     }
 
     #[test]

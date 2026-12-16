@@ -5,6 +5,7 @@ use crate::{http::Client, resources::WorkspaceResource};
 
 /// A member of a SquareCloud workspace.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WorkspaceMember {
     /// The member's account identifier.
     pub id: String,
@@ -21,6 +22,7 @@ pub struct WorkspaceMember {
 
 /// Summary of an application that belongs to a workspace.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WorkspaceApp {
     /// The application's unique identifier.
     pub id: String,
@@ -45,6 +47,7 @@ pub struct WorkspaceApp {
 /// obtain a [`WorkspaceResource`] handle from this value, call
 /// [`into_resource`](WorkspaceInfo::into_resource).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct WorkspaceInfo {
     /// The workspace's unique identifier.
     pub id: String,
@@ -77,12 +80,13 @@ impl WorkspaceInfo {
 /// [`WorkspaceResource::info`](crate::resources::WorkspaceResource::info)
 /// on [`into_resource`](NewWorkspace::into_resource) for the rest.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NewWorkspace {
     /// The workspace's unique identifier.
     pub id: String,
-    /// The workspace's display name, as sent; empty if the API omits it.
+    /// The workspace's display name, as sent; `None` if the API omits it.
     #[serde(default)]
-    pub name: String,
+    pub name: Option<String>,
 }
 
 impl NewWorkspace {
@@ -117,7 +121,7 @@ mod tests {
     fn new_workspace_into_resource_binds_correct_id() {
         let ws = NewWorkspace {
             id: "ws-new".to_string(),
-            name: "test".to_string(),
+            name: Some("test".to_string()),
         };
         assert_eq!(ws.into_resource(Client::new("test")).id, "ws-new");
     }

@@ -3,16 +3,20 @@ use serde::{Deserialize, Serialize};
 /// The type of a DNS resource record required for custom-domain
 /// verification.
 ///
-/// The endpoint that returns [`DnsRecord`] only ever produces these two
-/// kinds: `txt` for ownership and SSL validation, `cname` for the
-/// routing record pointing at `cname.squareweb.app`.
+/// The endpoint that returns [`DnsRecord`] produces these two kinds today:
+/// `txt` for ownership and SSL validation, `cname` for the routing record
+/// pointing at `cname.squareweb.app`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum DnsRecordType {
     /// Text record, used for ownership and SSL validation challenges.
     Txt,
     /// Canonical name record, used for routing traffic to SquareCloud.
     Cname,
+    /// A record type this client does not recognise yet.
+    #[serde(other)]
+    Unknown,
 }
 
 /// A DNS record the caller must configure at their domain registrar.
@@ -22,6 +26,7 @@ pub enum DnsRecordType {
 /// One entry among the (typically two or three) records required for
 /// custom-domain verification to succeed.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DnsRecord {
     /// The record type.
     #[serde(rename = "type")]

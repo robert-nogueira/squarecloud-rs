@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Returned by
 /// [`Client::service_status`](crate::Client::service_status).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ServiceStatus {
     /// A machine-readable status indicator (e.g. `"operational"`).
     pub status: String,

@@ -9,6 +9,11 @@ async fn main() {
         .expect("usage: cargo run --example NAME -- <app_id>");
     let files = client.app(&app_id).file("/").all_files("/").await.unwrap();
     for f in &files {
-        println!("{} ({:?}) {} bytes", f.name, f.file_type, f.size);
+        match f.size {
+            Some(size) => {
+                println!("{} ({:?}) {size} bytes", f.name, f.file_type)
+            }
+            None => println!("{} ({:?})", f.name, f.file_type),
+        }
     }
 }

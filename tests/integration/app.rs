@@ -372,8 +372,8 @@ async fn y_app_snapshot_lifecycle() {
         }
         Err(e) => panic!("create_snapshot failed: {e:?}"),
     };
-    assert!(!snap.url.is_empty());
-    assert!(!snap.key.is_empty());
+    assert!(snap.url.is_some_and(|url| !url.is_empty()));
+    assert!(snap.key.is_some_and(|key| !key.is_empty()));
 
     crate::throttle().await;
     let snapshots = app

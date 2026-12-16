@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// `?rawData=true`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
+#[non_exhaustive]
 pub enum NetworkCounter {
     /// Human-readable summary (e.g. `"1 MB ↑ 500 KB ↓"`).
     Formatted(String),
@@ -15,6 +16,7 @@ pub enum NetworkCounter {
 
 /// Network throughput figures for a running resource.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AppNetwork {
     /// Cumulative bytes transferred since the resource started.
     pub total: NetworkCounter,
@@ -30,6 +32,7 @@ pub struct AppNetwork {
 /// [`Client::all_database_status`](crate::Client::all_database_status).
 /// `cpu` and `ram` are only present when `running` is `true`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RuntimeStatsListItem {
     /// The application or database identifier.
     pub id: String,
@@ -48,6 +51,7 @@ pub struct RuntimeStatsListItem {
 /// The `cpu`, `ram`, and `storage` fields accept both the formatted string
 /// mode (default) and the raw numeric mode (`?rawData=true`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RuntimeStats {
     /// CPU usage (e.g. `"3.2%"` or `3.2` in raw mode).
     #[serde(deserialize_with = "deserialize_as_string")]

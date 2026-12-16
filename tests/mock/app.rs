@@ -5,7 +5,9 @@ use squarecloud::{
     ApiError, LogStream,
     errors::{AppErrorCode, NetworkErrorCode, SnapshotErrorCode},
     types::AnalyticsFilters,
+    types::DeploySource,
     types::DnsRecordType,
+    types::FileType,
     types::RealtimeEvent,
     types::RestoreState,
     types::SnapshotOrigin,
@@ -305,7 +307,7 @@ async fn app_analytics_returns_analytics() {
         .analytics(start, end)
         .await
         .expect("analytics() should succeed with mocked 200");
-    assert_eq!(analytics.countries[0].item_type, "BR");
+    assert_eq!(analytics.countries[0].item_type.as_deref(), Some("BR"));
 }
 
 #[tokio::test]
@@ -337,10 +339,13 @@ async fn app_analytics_reads_items_without_type_or_date() {
         .analytics(start, end)
         .await
         .expect("analytics() should succeed with mocked 200");
-    assert_eq!(analytics.visits[0].item_type, "");
-    assert_eq!(analytics.visits[0].date, "2026-05-21T10:00:00Z");
-    assert_eq!(analytics.ips[0].item_type, "203.0.113.45");
-    assert_eq!(analytics.ips[0].date, "");
+    assert_eq!(analytics.visits[0].item_type, None);
+    assert_eq!(
+        analytics.visits[0].date.as_deref(),
+        Some("2026-05-21T10:00:00Z")
+    );
+    assert_eq!(analytics.ips[0].item_type.as_deref(), Some("203.0.113.45"));
+    assert_eq!(analytics.ips[0].date, None);
 }
 
 #[tokio::test]
@@ -382,7 +387,7 @@ async fn app_analytics_filtered_sends_filters_and_parses_new_breakdowns() {
         .await
         .expect("analytics_filtered() should succeed with mocked 200");
     assert_eq!(analytics.ips.len(), 1);
-    assert_eq!(analytics.status_codes[0].item_type, "404");
+    assert_eq!(analytics.status_codes[0].item_type.as_deref(), Some("404"));
     assert_eq!(analytics.bots.len(), 1);
     assert_eq!(analytics.content_types[0].bytes, 512);
 }
@@ -437,6 +442,12 @@ async fn app_dns_records_returns_all_records() {
                     "name": "example.com",
                     "value": "cname.squareweb.app",
                     "status": "active"
+                },
+                {
+                    "type": "a",
+                    "name": "example.com",
+                    "value": "203.0.113.10",
+                    "status": "active"
                 }
             ]
         })))
@@ -448,9 +459,10 @@ async fn app_dns_records_returns_all_records() {
         .dns_records()
         .await
         .expect("dns_records() should succeed with mocked 200");
-    assert_eq!(records.len(), 3);
+    assert_eq!(records.len(), 4);
     assert_eq!(records[0].record_type, DnsRecordType::Txt);
     assert_eq!(records[2].record_type, DnsRecordType::Cname);
+    assert_eq!(records[3].record_type, DnsRecordType::Unknown);
     assert_eq!(records[2].value, "cname.squareweb.app");
 }
 
@@ -570,7 +582,7 @@ async fn app_network_errors_reads_the_api_shape() {
                     "method": null,
                     "total": 450,
                     "by_status": { "504": 38, "502": 412 }
-                }, { "path": "/health", "total": 0 }],
+                }, { "path": "/health", "method": "GET", "total": 0 }],
                 "by_method": [{ "method": "POST", "total": 810, "by_status": { "502": 800 } }]
             }
         })))
@@ -592,11 +604,11 @@ async fn app_network_errors_reads_the_api_shape() {
     assert_eq!(errors.by_status[0].status, 502);
     assert_eq!(errors.by_status[0].total, 891);
     let top = &errors.top_paths[0];
-    assert_eq!(top.method, "");
+    assert_eq!(top.method, None);
     let counts: Vec<_> =
         top.by_status.iter().map(|c| (c.status, c.total)).collect();
     assert_eq!(counts, [(502, 412), (504, 38)]);
-    assert_eq!(errors.top_paths[1].method, "");
+    assert_eq!(errors.top_paths[1].method.as_deref(), Some("GET"));
     assert!(errors.top_paths[1].by_status.is_empty());
 }
 
@@ -938,6 +950,13 @@ async fn app_network_performance_reads_fractional_and_missing_latencies() {
                     "p50": 1.2,
                     "p95": 2.8,
                     "requests": 3
+                }, {
+                    "type": "MIA",
+                    "city": "Miami",
+                    "country": "US",
+                    "p50": 20,
+                    "p95": 40,
+                    "requests": 1
                 }],
                 "slowest_paths": [{ "path": "/", "p95": 300.2, "p99": 410.9, "requests": 1 }]
             }
@@ -957,14 +976,25 @@ async fn app_network_performance_reads_fractional_and_missing_latencies() {
         .await
         .expect("network_performance() should succeed with mocked 200");
     let edge = &perf.summary.edge;
-    assert_eq!((edge.p50, edge.p95, edge.p99), (12, 81, 0));
-    assert_eq!(perf.summary.origin.p50, 0);
-    assert_eq!((perf.countries[0].p50, perf.countries[0].p95), (10, 0));
+    assert_eq!((edge.p50, edge.p95, edge.p99), (Some(12), Some(81), None));
+    assert_eq!(perf.summary.origin.p50, None);
+    assert_eq!(
+        (perf.countries[0].p50, perf.countries[0].p95),
+        (Some(10), None)
+    );
     let colo = &perf.colos[0];
-    assert_eq!((colo.city.as_str(), colo.country.as_str()), ("", ""));
-    assert_eq!((colo.p50, colo.p95), (1, 3));
+    assert_eq!(
+        (colo.city.as_deref(), colo.country.as_deref()),
+        (None, None)
+    );
+    assert_eq!((colo.p50, colo.p95), (Some(1), Some(3)));
+    let miami = &perf.colos[1];
+    assert_eq!(
+        (miami.city.as_deref(), miami.country.as_deref()),
+        (Some("Miami"), Some("US"))
+    );
     let slowest = &perf.slowest_paths[0];
-    assert_eq!((slowest.p95, slowest.p99), (300, 411));
+    assert_eq!((slowest.p95, slowest.p99), (Some(300), Some(411)));
 }
 
 #[tokio::test]
@@ -1379,7 +1409,7 @@ async fn app_list_deploys_flattens_one_list_per_deployment() {
                     }
                 ],
                 [
-                    { "id": "deploy-0", "state": "error" },
+                    { "id": "deploy-0", "state": "error", "source": "api" },
                     {
                         "id": "deploy-1",
                         "state": "commit",
@@ -1414,6 +1444,8 @@ async fn app_list_deploys_flattens_one_list_per_deployment() {
     assert_eq!(deploys[0].branch.as_deref(), Some("main"));
     let files = deploys[2].files.as_ref().expect("commit event has files");
     assert_eq!(files.modified, ["src/index.js"]);
+    assert!(matches!(deploys[2].source, Some(DeploySource::Git)));
+    assert!(matches!(deploys[3].source, Some(DeploySource::Unknown)));
 }
 
 #[tokio::test]
@@ -1544,8 +1576,8 @@ async fn app_create_snapshot_without_read_scope_has_empty_url() {
         .create_snapshot()
         .await
         .expect("create_snapshot() should succeed without url and key");
-    assert_eq!(snapshot.url, "");
-    assert_eq!(snapshot.key, "");
+    assert_eq!(snapshot.url, None);
+    assert_eq!(snapshot.key, None);
 }
 
 #[tokio::test]
@@ -1602,8 +1634,8 @@ async fn app_snapshot_lifecycle() {
         .create_snapshot()
         .await
         .expect("create_snapshot() should succeed with mocked 200");
-    assert!(!snap.url.is_empty());
-    assert!(!snap.key.is_empty());
+    assert!(snap.url.is_some_and(|url| !url.is_empty()));
+    assert!(snap.key.is_some_and(|key| !key.is_empty()));
 
     let snapshots = app
         .list_snapshots()
@@ -1691,7 +1723,9 @@ async fn app_file_operations() {
                     "type": "file",
                     "size": 512,
                     "lastModified": 1704067200000i64
-                }
+                },
+                { "name": "src", "type": "directory" },
+                { "name": "current", "type": "symlink" }
             ]
         })))
         .mount(&server)
@@ -1748,7 +1782,10 @@ async fn app_file_operations() {
         .all_files("/")
         .await
         .expect("all_files() should succeed with mocked 200");
-    assert!(!files.is_empty());
+    assert_eq!(files[0].size, Some(512));
+    assert_eq!(files[1].size, None);
+    assert!(matches!(files[1].file_type, FileType::Directory));
+    assert!(matches!(files[2].file_type, FileType::Unknown));
 
     let handle = app.file("/squarecloud_rs_test.txt");
     assert!(

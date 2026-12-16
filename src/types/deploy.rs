@@ -4,15 +4,20 @@ use serde::{Deserialize, Serialize};
 /// How a deployment was triggered.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum DeploySource {
     /// Triggered by a Git webhook or GitHub App push.
     Git,
     /// Triggered by a manual ZIP upload.
     Upload,
+    /// A source this client does not recognise yet.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Files changed in a `commit`-state deployment event.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DeployFiles {
     /// Files added in this deploy.
     pub added: Vec<String>,
@@ -32,6 +37,7 @@ pub struct DeployFiles {
 /// All fields except `branch` and `files` may be absent depending on the
 /// endpoint and deployment state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Deploy {
     /// The deployment's unique identifier.
     pub id: Option<String>,

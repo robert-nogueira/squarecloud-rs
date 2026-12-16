@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// Memory quota details for an account plan.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PlanMemory {
     /// Total RAM limit granted by the plan, in megabytes.
     pub limit: u64,
@@ -16,6 +17,7 @@ pub struct PlanMemory {
 ///
 /// Included in [`AccountInfo`](crate::types::AccountInfo).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Plan {
     /// The plan's human-readable name (e.g. `"Starter"`, `"Pro"`).
     pub name: String,

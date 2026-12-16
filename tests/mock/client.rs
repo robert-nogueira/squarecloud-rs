@@ -379,10 +379,27 @@ async fn create_workspace_returns_new_workspace() {
         "create_workspace() failed: {:?}",
         result.err()
     );
-    assert_eq!(
-        result
-            .expect("create_workspace() should return created workspace")
-            .id,
-        "ws-new"
-    );
+    let created =
+        result.expect("create_workspace() should return created workspace");
+    assert_eq!(created.id, "ws-new");
+    assert_eq!(created.name.as_deref(), Some("my-workspace"));
+}
+
+#[tokio::test]
+async fn create_workspace_without_name_reads_none() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/workspaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "id": "ws-new" }
+        })))
+        .mount(&server)
+        .await;
+
+    let created = client
+        .create_workspace("my-workspace".to_string())
+        .await
+        .expect("create_workspace() should succeed with mocked 200");
+    assert_eq!(created.name, None);
 }

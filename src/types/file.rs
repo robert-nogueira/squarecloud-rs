@@ -6,6 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 /// Returned by
 /// [`FileResource::read`](crate::resources::FileResource::read).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FileContent {
     /// The encoding the API used on the wire (`"base64"`). It was never a
     /// MIME type.
@@ -55,11 +56,15 @@ mod base64_bytes {
 /// Distinguishes a regular file from a directory entry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum FileType {
     /// A regular file.
     File,
     /// A directory.
     Directory,
+    /// An entry type this client does not recognise yet.
+    #[serde(other)]
+    Unknown,
 }
 
 /// Metadata for a single entry in an application's filesystem directory.
@@ -67,15 +72,17 @@ pub enum FileType {
 /// Returned as part of a [`Vec`] by
 /// [`FileResource::all_files`](crate::resources::FileResource::all_files).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FileInfo {
     /// The entry's name (not the full path).
     pub name: String,
     /// Whether this entry is a regular file or a directory.
     #[serde(rename = "type")]
     pub file_type: FileType,
-    /// Size in bytes. `0` for directories or when absent in the response.
+    /// Size in bytes. `None` for directories or when absent in the
+    /// response.
     #[serde(default)]
-    pub size: u64,
+    pub size: Option<u64>,
     /// The UTC timestamp of the last modification. The API may return this as
     /// an integer or float millisecond timestamp, or omit it entirely.
     #[serde(

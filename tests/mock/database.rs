@@ -34,10 +34,11 @@ async fn database_info_returns_info() {
     assert_eq!(info.id, "db-123");
     assert_eq!(info.name, "my-db");
     assert_eq!(info.ram, 256);
+    assert_eq!(info.port, Some(5432));
 }
 
 #[tokio::test]
-async fn database_info_without_port_reads_zero() {
+async fn database_info_without_port_reads_none() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("GET"))
         .and(path("/databases/db-123"))
@@ -61,7 +62,7 @@ async fn database_info_without_port_reads_zero() {
         .info()
         .await
         .expect("info() should succeed without a port");
-    assert_eq!(info.port, 0);
+    assert_eq!(info.port, None);
 }
 
 #[tokio::test]
@@ -328,8 +329,11 @@ async fn database_snapshot_lifecycle() {
         .create_snapshot()
         .await
         .expect("create_snapshot() should succeed with mocked 200");
-    assert_eq!(snap.url, "https://storage.example.com/snap.tar.gz");
-    assert!(!snap.key.is_empty());
+    assert_eq!(
+        snap.url.as_deref(),
+        Some("https://storage.example.com/snap.tar.gz")
+    );
+    assert!(snap.key.is_some_and(|key| !key.is_empty()));
 
     let snapshots = db
         .list_snapshots()

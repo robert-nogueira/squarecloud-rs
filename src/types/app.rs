@@ -6,6 +6,7 @@ use crate::resources::AppResource;
 
 /// Detected runtime language returned by the upload endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AppLanguage {
     /// Runtime identifier (e.g. `"javascript"`, `"python"`, `"rust"`).
     pub name: String,
@@ -19,6 +20,7 @@ pub struct AppLanguage {
 /// `cpu` is included. To obtain an [`AppResource`] handle from this value, call
 /// [`into_resource`](UploadedApp::into_resource).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UploadedApp {
     /// The application's unique identifier.
     pub id: String,
@@ -51,6 +53,7 @@ impl UploadedApp {
 /// To obtain an [`AppResource`] handle from this value, call
 /// [`into_resource`](AppInfo::into_resource).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AppInfo {
     /// The application's display name.
     pub name: String,
@@ -132,6 +135,7 @@ pub(crate) struct AppLogs {
 /// Returned as part of a [`Vec`] by
 /// [`Client::all_domains`](crate::Client::all_domains).
 #[derive(Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AppDomain {
     /// The owning application's unique identifier.
     pub app_id: String,
@@ -147,9 +151,11 @@ pub struct AppDomain {
 /// Returned as part of a [`Vec`] by
 /// [`AppResource::metrics`](crate::resources::AppResource::metrics).
 /// Up to 288 data points covering the last 24 hours are returned,
-/// sampled every 5 minutes.
+/// sampled every 5 minutes. A field the API leaves out of a sample reads
+/// as 0, or the Unix epoch for `date`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct AppMetrics {
     /// The UTC timestamp this sample covers.
     pub date: DateTime<Utc>,

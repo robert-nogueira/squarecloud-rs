@@ -7,8 +7,11 @@ use crate::{http::Client, resources::DatabaseResource};
 ///
 /// Returned as part of a [`Vec`] by
 /// [`DatabaseResource::metrics`](crate::resources::DatabaseResource::metrics).
+/// A field the API leaves out of a sample reads as 0, or the Unix epoch
+/// for `date`.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
+#[non_exhaustive]
 pub struct DatabaseMetrics {
     /// The UTC timestamp this sample covers.
     pub date: DateTime<Utc>,
@@ -24,6 +27,7 @@ pub struct DatabaseMetrics {
 /// The type of managed database engine to provision.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum DatabaseType {
     /// Redis in-memory data store.
     Redis,
@@ -31,6 +35,8 @@ pub enum DatabaseType {
     Postgres,
     /// MongoDB document database.
     Mongo,
+    /// MySQL relational database.
+    Mysql,
 }
 
 /// Static metadata for a SquareCloud managed database.
@@ -40,6 +46,7 @@ pub enum DatabaseType {
 /// To obtain a [`DatabaseResource`] handle from an existing value, use
 /// [`Client::database`](crate::Client::database) with the `id` field.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DatabaseInfo {
     /// The database's unique identifier.
     pub id: String,
@@ -54,16 +61,17 @@ pub struct DatabaseInfo {
     /// The database engine type (e.g. `"mongodb"`, `"postgresql"`).
     #[serde(rename = "type")]
     pub db_type: String,
-    /// The network port the database listens on. 0 when the API omits it,
-    /// as it does for a workspace member whose role doesn't include it.
+    /// The network port the database listens on. `None` when the API omits
+    /// it, as it does for a workspace member whose role doesn't include it.
     #[serde(default)]
-    pub port: u16,
+    pub port: Option<u16>,
     /// The UTC timestamp when the database was created.
     pub created_at: DateTime<Utc>,
 }
 
 /// Condensed database metadata as returned inside the `me` response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DatabaseSummary {
     /// The database's unique identifier.
     pub id: String,
@@ -87,6 +95,7 @@ pub struct DatabaseSummary {
 /// obtain a [`DatabaseResource`] handle from this value, call
 /// [`into_resource`](Database::into_resource).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Database {
     /// The database's unique identifier.
     pub id: String,

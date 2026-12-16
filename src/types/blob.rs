@@ -60,6 +60,7 @@ impl BlobExpiry {
 
 /// A blob object returned immediately after a successful upload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobObject {
     /// Unique object identifier, starting with `pub/` or `prv/`. Treat it
     /// as opaque: it changes when the object changes visibility or expiry.
@@ -86,6 +87,7 @@ pub struct BlobObject {
 
 /// A single entry in the blob object listing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobListItem {
     /// Unique object identifier.
     pub id: String,
@@ -106,6 +108,7 @@ pub struct BlobListItem {
 
 /// Paginated list of blob objects.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobObjectList {
     /// The objects returned for this page.
     pub objects: Vec<BlobListItem>,
@@ -117,6 +120,7 @@ pub struct BlobObjectList {
 
 /// Current usage statistics for the blob plan.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobUsage {
     /// Number of objects stored.
     pub objects: u64,
@@ -126,6 +130,7 @@ pub struct BlobUsage {
 
 /// Included storage limit from the subscribed plan.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobPlan {
     /// Bytes of storage included in the plan at no extra cost.
     pub included: u64,
@@ -134,6 +139,7 @@ pub struct BlobPlan {
 /// Estimated billing breakdown for the current billing period.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[non_exhaustive]
 pub struct BlobBilling {
     /// Extra storage in bytes beyond the included quota.
     pub extra_storage: u64,
@@ -147,6 +153,7 @@ pub struct BlobBilling {
 
 /// Storage usage averaged over the current month.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobMonth {
     /// Days of the current month (UTC) that have a usage sample.
     pub days: u32,
@@ -156,6 +163,7 @@ pub struct BlobMonth {
 
 /// Full statistics for the blob storage account.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlobStats {
     /// Current usage figures.
     pub usage: BlobUsage,

@@ -2,12 +2,13 @@ use serde::{Deserialize, Serialize};
 
 /// A single data point within an [`Analytics`] breakdown.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AnalyticsItem {
     /// The dimension label for this item (e.g. a country code, browser name,
     /// or HTTP method).
-    /// Empty in [`Analytics::visits`], whose items have no dimension.
+    /// `None` in [`Analytics::visits`], whose items have no dimension.
     #[serde(rename = "type", default)]
-    pub item_type: String,
+    pub item_type: Option<String>,
     /// Total number of unique visits attributed to this item.
     pub visits: u64,
     /// Total number of HTTP requests attributed to this item.
@@ -15,9 +16,9 @@ pub struct AnalyticsItem {
     /// Total bytes transferred for this item.
     pub bytes: u64,
     /// The time period these metrics cover, as an ISO 8601 date string.
-    /// Empty in the breakdowns the API sends without a date.
+    /// `None` in the breakdowns the API sends without a date.
     #[serde(default)]
-    pub date: String,
+    pub date: Option<String>,
 }
 
 /// Edge-network analytics for an application, broken down by multiple
@@ -25,6 +26,7 @@ pub struct AnalyticsItem {
 ///
 /// Returned by [`AppResource::analytics`](crate::resources::AppResource::analytics).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Analytics {
     /// Traffic over time.
     #[serde(default)]

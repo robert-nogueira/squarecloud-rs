@@ -29,6 +29,7 @@ impl SnapshotScope {
 /// [`DatabaseResource::list_snapshots`](crate::resources::DatabaseResource::list_snapshots),
 /// and [`Client::all_snapshots`](crate::Client::all_snapshots).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Snapshot {
     /// The snapshot's identifier: the resource id, optionally suffixed
     /// with `_<runtime>` and `_<origin>`. Pass it unchanged as
@@ -86,17 +87,18 @@ pub enum SnapshotOrigin {
 /// and
 /// [`DatabaseResource::create_snapshot`](crate::resources::DatabaseResource::create_snapshot).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SnapshotReference {
     /// A pre-signed URL from which the snapshot archive can be downloaded.
-    /// Empty when the API key lacks the `snapshots:read` scope.
+    /// `None` when the API key lacks the `snapshots:read` scope.
     #[serde(default)]
-    pub url: String,
+    pub url: Option<String>,
     /// The signed query string of the download URL. It is not the
     /// `version_id` the restore methods take; read that from
     /// [`Snapshot::version_id`](field@Snapshot::version_id) in the listing.
-    /// Empty when the API key lacks the `snapshots:read` scope.
+    /// `None` when the API key lacks the `snapshots:read` scope.
     #[serde(default)]
-    pub key: String,
+    pub key: Option<String>,
 }
 
 /// Where the last snapshot restore of an application or database stands.
@@ -107,6 +109,7 @@ pub struct SnapshotReference {
 /// [`DatabaseResource::restore_status`](crate::resources::DatabaseResource::restore_status).
 /// The API keeps a finished restore's outcome for one hour.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RestoreStatus {
     /// The restore's current state.
     pub state: RestoreState,
