@@ -38,6 +38,8 @@ jobs:
           echo "SQUARECLOUD_OPENAPI_SPEC=$RUNNER_TEMP/openapi.json" >> "$GITHUB_ENV"
       - name: Run contract tests
         id: tests
+        env:
+          SQUARECLOUD_FIELD_REPORT: ${{ runner.temp }}/fields.txt
         run: |
           set -o pipefail
           cargo test --locked --features test-utils --test contract 2>&1 \
@@ -63,14 +65,61 @@ jobs:
             printf '%s\n' "$failures" | head -c 60000
             echo '```'
           } > body.md
+          title="Contract tests fail against the live OpenAPI spec"
           gh label create spec-drift --color D93F0B \
             --description "The live OpenAPI spec no longer matches the crate" \
             --force
           open=$(gh issue list --label spec-drift --state open \
-            --json number --jq '.[0].number')
+            --search "\"$title\" in:title" --json number --jq '.[0].number')
           if [ -n "$open" ]; then
             gh issue comment "$open" --body-file body.md
           else
             gh issue create --label spec-drift --body-file body.md \
-              --title "Contract tests fail against the live OpenAPI spec"
+              --title "$title"
+          fi
+      # Fields the crate does not read never fail the run. A list is posted
+      # when it differs from the latest post, and once more when it empties.
+      - name: Report fields the crate does not read
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: ${{ runner.temp }}/fields.txt
+        run: |
+          # No file means the test never got to write it: say nothing.
+          [ -f "$REPORT" ] || exit 0
+          title="Response fields the crate does not read yet"
+          open=$(gh issue list --label spec-drift --state open \
+            --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -s "$REPORT" ]; then
+            marker="<!-- fields:$(sha256sum "$REPORT" | cut -c1-16) -->"
+            {
+              echo "$marker"
+              echo "The live OpenAPI spec documents response fields the crate does not read yet ($RUN_URL). Nothing fails because of them; they can land in a patch release."
+              echo
+              echo '```'
+              head -c 60000 "$REPORT"
+              echo '```'
+            } > fields.md
+          elif [ -n "$open" ]; then
+            marker="<!-- fields:empty -->"
+            {
+              echo "$marker"
+              echo "The crate now reads every response field the live OpenAPI spec documents ($RUN_URL). This issue can be closed."
+            } > fields.md
+          else
+            exit 0
+          fi
+          if [ -z "$open" ]; then
+            gh label create spec-drift --color D93F0B \
+              --description "The live OpenAPI spec no longer matches the crate" \
+              --force
+            gh issue create --label spec-drift --title "$title" \
+              --body-file fields.md
+          # Only the latest post counts: a list that comes back after
+          # another one is posted again.
+          elif ! gh issue view "$open" --json body,comments \
+            --jq '([.body] + [.comments[].body]) | last' \
+            | grep -qF "$marker"; then
+            gh issue comment "$open" --body-file fields.md
           fi

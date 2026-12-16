@@ -303,6 +303,7 @@ test-utils = ["dep:inventory"]
 [dev-dependencies]
 dotenvy = "0.15.7"
 inventory = "0.3"
+serde_ignored = "0.1.14"
 wiremock = "0.6"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 

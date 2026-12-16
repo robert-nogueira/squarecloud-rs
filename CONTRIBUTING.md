@@ -59,6 +59,13 @@ or a failed download fails the run without touching the issue. Set
 `SQUARECLOUD_OPENAPI_SPEC` to a downloaded copy of the spec to run the
 contract tests against it instead of the live one.
 
+The contract tests also list the response fields the spec documents that
+the crate's types do not read yet. That list never fails the run: the job
+posts it on a second `spec-drift` issue, "Response fields the crate does not
+read yet", and comments again only when the list changes or empties. To
+see it locally, run `cargo test-contract fields -- --nocapture`, or set
+`SQUARECLOUD_FIELD_REPORT` to a file to write it there.
+
 GitHub turns scheduled workflows off after 60 days without activity in the
 repository; turn it back on from the Actions tab if that happens.
 

@@ -12,6 +12,7 @@ use serde_json::Value;
 
 mod endpoints;
 mod error_codes;
+mod fields;
 mod schemas;
 mod validation;
 
