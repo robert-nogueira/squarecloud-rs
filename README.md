@@ -11,7 +11,7 @@ A lightweight, idiomatic, async Rust client for the [SquareCloud](https://square
 
 ```toml
 [dependencies]
-squarecloud = "0.5"
+squarecloud = "0.6"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -23,7 +23,7 @@ example a static musl build, switch to `rustls-tls` (available from 0.5.2):
 
 ```toml
 [dependencies]
-squarecloud = { version = "0.5.2", default-features = false, features = ["rustls-tls"] }
+squarecloud = { version = "0.6", default-features = false, features = ["rustls-tls"] }
 ```
 
 Keep `default-features = false`: with the defaults still on, `rustls-tls`
