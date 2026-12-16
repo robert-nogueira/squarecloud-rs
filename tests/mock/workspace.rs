@@ -1,6 +1,6 @@
 use serde_json::json;
 use squarecloud::jiff::Timestamp;
-use squarecloud::types::{MemberGroup, MemberUpdate};
+use squarecloud::types::{MemberGroup, MemberUpdate, WorkspaceUpdate};
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -468,4 +468,105 @@ async fn workspace_status_lists_filter_by_workspace() {
         .expect("databases_status() should send workspaceId");
     assert_eq!(apps[0].id, "res-1");
     assert_eq!(databases[0].id, "res-1");
+}
+
+#[tokio::test]
+async fn workspace_update_sends_name_and_icon() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/workspaces"))
+        .and(body_json(json!({
+            "workspaceId": "ws-123",
+            "name": "Bots",
+            "icon": { "name": "robot", "color": "violet" }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "ws-123", "name": "Bots",
+                "icon": { "name": "robot", "color": "violet" }
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let updated = client
+        .workspace("ws-123")
+        .update(WorkspaceUpdate::new().name("Bots").icon("robot", "violet"))
+        .await
+        .expect("update() should decode the updated workspace");
+    assert_eq!(updated.name.as_deref(), Some("Bots"));
+    let icon = updated.icon.expect("the icon was set");
+    assert_eq!(icon.name.as_deref(), Some("robot"));
+}
+
+#[tokio::test]
+async fn workspace_update_clears_the_icon_only() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/workspaces"))
+        .and(body_json(json!({ "workspaceId": "ws-123", "icon": null })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "id": "ws-123", "name": "Bots" }
+        })))
+        .mount(&server)
+        .await;
+
+    let updated = client
+        .workspace("ws-123")
+        .update(WorkspaceUpdate::new().no_icon())
+        .await
+        .expect("update() should send only icon: null");
+    assert!(updated.icon.is_none());
+}
+
+#[tokio::test]
+async fn workspace_shares_and_unshares_databases() {
+    let (client, server) = crate::mock_client().await;
+    for body in [
+        json!({ "workspaceId": "ws-123", "databaseId": "db-1" }),
+        json!({ "workspaceId": "ws-123", "databaseIds": ["db-1", "db-2"] }),
+    ] {
+        Mock::given(method("POST"))
+            .and(path("/workspaces/databases"))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": "success"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("DELETE"))
+        .and(path("/workspaces/databases"))
+        .and(body_json(
+            json!({ "workspaceId": "ws-123", "databaseId": "db-1" }),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let workspace = client.workspace("ws-123");
+    assert!(
+        workspace
+            .add_database("db-1")
+            .await
+            .expect("add_database()")
+    );
+    assert!(
+        workspace
+            .add_databases(&["db-1", "db-2"])
+            .await
+            .expect("add_databases()")
+    );
+    assert!(
+        workspace
+            .remove_database("db-1")
+            .await
+            .expect("remove_database()")
+    );
 }

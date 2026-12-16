@@ -9,7 +9,7 @@ use crate::{
     },
     types::{
         Analytics, AnalyticsFilters, DnsRecord, NetworkErrors,
-        NetworkLogEntry, NetworkPerformance,
+        NetworkLogEntry, NetworkPerformance, OutboundConnections,
     },
 };
 
@@ -185,6 +185,27 @@ impl AppResource {
                 &query_time(start.into()),
                 &query_time(end.into()),
             ))
+            .await?
+            .into_result_t()
+    }
+
+    /// Returns who the application connected to in the last 15 minutes, one
+    /// row per hostname: the other direction of
+    /// [`network_logs`](Self::network_logs).
+    ///
+    /// A stopped application answers an empty `hosts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] with
+    /// [`NetworkErrorCode::OutboundUnavailable`] when the capture is off on
+    /// the application's node.
+    pub async fn network_outbound(
+        &self,
+    ) -> Result<OutboundConnections, ApiError<NetworkErrorCode>> {
+        self.client
+            .request_endpoint(Endpoint::network_outbound(&self.id))
             .await?
             .into_result_t()
     }

@@ -56,6 +56,23 @@ pub enum WorkspaceErrorCode {
     /// `appIds` is not a list of 1 to 20 application IDs, or it was sent
     /// together with `appId`.
     InvalidAppIds,
+    /// The icon is not `{ name, color }` from the API's lists of names and
+    /// colours.
+    InvalidIcon,
+    /// The update sets neither a name nor an icon.
+    InvalidInput,
+    /// `databaseIds` is not a list of 1 to 20 database IDs, or it was sent
+    /// together with `databaseId`.
+    InvalidDatabaseIds,
+    /// The database is already shared into this workspace.
+    DatabaseAlreadyInWorkspace,
+    /// The workspace already has 100 shared databases.
+    DatabasesLimitReached,
+    /// The database does not exist or is not owned by the caller.
+    DatabaseNotFound,
+    /// A restricted API key lacks the database scopes that sharing the
+    /// database would give the workspace members.
+    ScopeNotGrantable,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

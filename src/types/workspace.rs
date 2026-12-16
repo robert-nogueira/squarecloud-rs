@@ -190,6 +190,76 @@ pub struct WorkspaceIcon {
     pub color: Option<String>,
 }
 
+/// The changes to make to a workspace, for
+/// [`WorkspaceResource::update`](crate::resources::WorkspaceResource::update).
+///
+/// Only what is set is sent. The API rejects an update that sets nothing.
+///
+/// ```
+/// use squarecloud::types::WorkspaceUpdate;
+///
+/// let update = WorkspaceUpdate::new().name("Bots").icon("robot", "violet");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct WorkspaceUpdate {
+    pub(crate) name: Option<String>,
+    /// `Some(None)` clears the icon.
+    pub(crate) icon: Option<Option<(String, String)>>,
+}
+
+impl WorkspaceUpdate {
+    /// An update that changes nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Renames the workspace: 1 to 32 characters (letters with accents,
+    /// digits, space, hyphen or underscore).
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Sets the icon. `name` is one of the API's icon names (such as
+    /// `"rocket"`, `"database"` or `"robot"`) and `color` one of `"blue"`,
+    /// `"violet"`, `"pink"`, `"red"`, `"orange"`, `"amber"`, `"green"` or
+    /// `"teal"`; anything else is refused with
+    /// [`WorkspaceErrorCode::InvalidIcon`](crate::errors::WorkspaceErrorCode::InvalidIcon).
+    #[must_use]
+    pub fn icon(
+        mut self,
+        name: impl Into<String>,
+        color: impl Into<String>,
+    ) -> Self {
+        self.icon = Some(Some((name.into(), color.into())));
+        self
+    }
+
+    /// Removes the icon.
+    #[must_use]
+    pub fn no_icon(mut self) -> Self {
+        self.icon = Some(None);
+        self
+    }
+}
+
+/// A workspace as returned by
+/// [`WorkspaceResource::update`](crate::resources::WorkspaceResource::update).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct UpdatedWorkspace {
+    /// The workspace's unique identifier.
+    pub id: String,
+    /// The workspace's display name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The workspace's icon, or `None` when it has none.
+    #[serde(default)]
+    pub icon: Option<WorkspaceIcon>,
+}
+
 /// What a workspace owner's plan gives the members, in
 /// [`WorkspaceInfo::owner_features`].
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -38,6 +38,35 @@ pub enum DeployErrorCode {
     /// A dashboard session must sign in again before this action. API
     /// keys never get it.
     ReauthRequired,
+    /// `repositoryName` or `repositoryBranch` is missing.
+    MissingRequiredFields,
+    /// The branch name is longer than 256 characters.
+    InvalidBranchLength,
+    /// The application already has a Git integration.
+    GitAlreadyConfigured,
+    /// The application has no GitHub App link to remove.
+    GitNotConfigured,
+    /// The branch does not exist in the repository.
+    BranchNotFound,
+    /// The caller's GitHub account is not connected, or must be
+    /// reconnected.
+    GithubNotConnected,
+    /// The repository is not in a GitHub App installation the caller's
+    /// account holds.
+    RepositoryNotAvailable,
+    /// The caller's GitHub account lacks write access to the repository.
+    RepositoryPermissionRequired,
+    /// The repository does not exist or cannot be seen.
+    RepositoryNotFound,
+    /// The repository and branch are already linked to another
+    /// application, of any account.
+    RepositoryBranchAlreadyConfigured,
+    /// The repository could not be validated. Try again later.
+    ValidationFailed,
+    /// GitHub could not be reached to check the branch. Try again.
+    FailedToFetch,
+    /// The repository validation timed out. Try again.
+    ValidationTimeout,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

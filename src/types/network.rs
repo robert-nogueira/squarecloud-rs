@@ -485,3 +485,120 @@ mod tests {
         assert_eq!(counts, [(502, 2), (504, 1)]);
     }
 }
+
+/// An application's outbound connections over the last 15 minutes, as
+/// Square Shield saw them on the node.
+///
+/// Returned by
+/// [`AppResource::network_outbound`](crate::resources::AppResource::network_outbound).
+/// It is the other direction of the network logs, which show the requests
+/// that reach the application.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OutboundConnections {
+    /// The period the figures cover.
+    pub window: OutboundWindow,
+    /// One row per hostname, up to 64; the rest is counted in `other`.
+    /// Empty while the application is stopped.
+    pub hosts: Vec<OutboundHost>,
+    /// The hostnames past the first 64, summed.
+    pub other: OutboundOther,
+    /// New connections per minute over the window.
+    pub connections_per_minute: Vec<ConnectionsPerMinute>,
+}
+
+/// The period an [`OutboundConnections`] covers. Either end is `None` when
+/// nothing was captured.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OutboundWindow {
+    /// Start of the window.
+    pub from: Option<Timestamp>,
+    /// End of the window.
+    pub to: Option<Timestamp>,
+}
+
+/// The connections an application opened to one hostname.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OutboundHost {
+    /// The hostname, or the bare IP when `source` is [`OutboundSource::Ip`].
+    pub host: String,
+    /// A platform Square Shield knows, such as `"discord"`.
+    pub platform: Option<String>,
+    /// Where the hostname came from.
+    pub source: Option<OutboundSource>,
+    /// The transport protocol.
+    pub protocol: Option<OutboundProtocol>,
+    /// New connections in the window.
+    pub connections: u64,
+    /// Estimated requests per second. `None` outside the destinations
+    /// Square Shield watches.
+    pub requests_per_second: Option<f64>,
+    /// Bytes sent. `None` outside the destinations Square Shield watches.
+    pub bytes_out: Option<u64>,
+    /// The first connection in the window.
+    pub first_seen: Option<Timestamp>,
+    /// The last connection in the window.
+    pub last_seen: Option<Timestamp>,
+    /// Up to 3 destinations, as `ip:port`. Behind a `squareweb.app` or
+    /// `squarecloud.app` name an IPv4 address shows only its first and
+    /// last octets.
+    pub destinations: Vec<String>,
+    /// Whether the counts are approximate.
+    pub approx: bool,
+}
+
+/// Where the hostname of an [`OutboundHost`] came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum OutboundSource {
+    /// The TLS client hello (SNI).
+    Sni,
+    /// The QUIC client hello.
+    Quic,
+    /// An encrypted client hello (ECH).
+    Ech,
+    /// A DNS lookup.
+    Dns,
+    /// No name was seen; the host is the IP.
+    Ip,
+    /// A source this client does not recognise yet.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The transport of an [`OutboundHost`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum OutboundProtocol {
+    /// TCP.
+    Tcp,
+    /// QUIC.
+    Quic,
+    /// A protocol this client does not recognise yet.
+    #[serde(other)]
+    Unknown,
+}
+
+/// The hostnames of an [`OutboundConnections`] past the first 64.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OutboundOther {
+    /// How many hostnames were left out.
+    pub hosts: u64,
+    /// Their new connections in the window.
+    pub connections: u64,
+}
+
+/// New outbound connections in one minute.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ConnectionsPerMinute {
+    /// The minute.
+    pub at: Timestamp,
+    /// New connections in it.
+    pub count: u64,
+}

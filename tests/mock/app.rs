@@ -3,13 +3,17 @@ use jiff::Timestamp;
 use serde_json::json;
 use squarecloud::{
     ApiError, CommitError, LogStream,
-    errors::{AppErrorCode, NetworkErrorCode, SnapshotErrorCode},
+    errors::{
+        AppErrorCode, DeployErrorCode, NetworkErrorCode, SnapshotErrorCode,
+    },
     types::AnalyticsFilters,
     types::DeploySource,
     types::DnsObservation,
     types::DnsRecordType,
     types::FileType,
     types::MetricsRange,
+    types::OutboundProtocol,
+    types::OutboundSource,
     types::RealtimeEvent,
     types::RestoreState,
     types::SnapshotOrigin,
@@ -2481,4 +2485,132 @@ async fn app_metrics_range_week_reads_hourly_peaks() {
         .expect("metrics_range() should send range=7d");
     assert_eq!(points[0].cpu_max, Some(9.25));
     assert_eq!(points[0].ram_max, Some(180.5));
+}
+
+#[tokio::test]
+async fn app_network_outbound_reads_hosts() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/outbound"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "window": { "from": "2026-12-16T10:00:00Z", "to": null },
+                "hosts": [{
+                    "host": "gateway.discord.gg", "platform": "discord",
+                    "source": "sni", "protocol": "tcp", "connections": 3,
+                    "requests_per_second": 0.5, "bytes_out": 2048,
+                    "first_seen": "2026-12-16T10:01:00Z",
+                    "last_seen": "2026-12-16T10:14:00Z",
+                    "destinations": ["162.159.135.234:443"], "approx": false
+                }, {
+                    "host": "203.0.113.9", "platform": null, "source": "carrier-pigeon",
+                    "protocol": null, "connections": 1,
+                    "requests_per_second": null, "bytes_out": null,
+                    "first_seen": null, "last_seen": null,
+                    "destinations": [], "approx": true
+                }],
+                "other": { "hosts": 2, "connections": 7 },
+                "connections_per_minute": [{ "at": "2026-12-16T10:01:00Z", "count": 4 }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let outbound = client
+        .app("app-123")
+        .network_outbound()
+        .await
+        .expect("network_outbound() should decode the mocked reply");
+    assert!(outbound.window.from.is_some());
+    assert_eq!(outbound.window.to, None);
+    let discord = &outbound.hosts[0];
+    assert_eq!(discord.source, Some(OutboundSource::Sni));
+    assert_eq!(discord.protocol, Some(OutboundProtocol::Tcp));
+    assert_eq!((discord.connections, discord.bytes_out), (3, Some(2048)));
+    // A source added later decodes as Unknown instead of failing the reply.
+    assert_eq!(outbound.hosts[1].source, Some(OutboundSource::Unknown));
+    assert_eq!(outbound.hosts[1].protocol, None);
+    assert_eq!((outbound.other.hosts, outbound.other.connections), (2, 7));
+    assert_eq!(outbound.connections_per_minute[0].count, 4);
+}
+
+#[tokio::test]
+async fn app_network_outbound_unavailable() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/apps/app-123/network/outbound"))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "status": "error", "code": "OUTBOUND_UNAVAILABLE"
+        })))
+        .mount(&server)
+        .await;
+
+    match client.app("app-123").network_outbound().await {
+        Err(ApiError::Service {
+            code: NetworkErrorCode::OutboundUnavailable,
+        }) => {}
+        other => panic!("expected OutboundUnavailable, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_link_github_app_sends_repository_and_branch() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/deploy/github-app"))
+        .and(body_json(json!({
+            "repositoryName": "octocat/hello-world",
+            "repositoryBranch": "main"
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "repository": {
+                "id": 1296269, "full_name": "Octocat/Hello-World", "branch": "main"
+            }}
+        })))
+        .mount(&server)
+        .await;
+
+    let repo = client
+        .app("app-123")
+        .link_github_app("octocat/hello-world", "main")
+        .await
+        .expect("link_github_app() should unwrap the repository");
+    assert_eq!(repo.id, 1_296_269);
+    assert_eq!(repo.full_name, "Octocat/Hello-World");
+    assert_eq!(repo.branch, "main");
+}
+
+#[tokio::test]
+async fn app_unlink_github_app() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("DELETE"))
+        .and(path("/apps/app-123/deploy/github-app"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/apps/app-123/deploy/github-app"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "status": "error", "code": "GIT_NOT_CONFIGURED"
+        })))
+        .mount(&server)
+        .await;
+
+    let app = client.app("app-123");
+    assert!(
+        app.unlink_github_app()
+            .await
+            .expect("first unlink succeeds")
+    );
+    match app.unlink_github_app().await {
+        Err(ApiError::Service {
+            code: DeployErrorCode::GitNotConfigured,
+        }) => {}
+        other => panic!("expected GitNotConfigured, got {other:?}"),
+    }
 }

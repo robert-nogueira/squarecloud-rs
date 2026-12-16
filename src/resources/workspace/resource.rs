@@ -1,3 +1,5 @@
+use serde_json::{Map, Value, json};
+
 use crate::{
     Endpoint,
     http::{
@@ -6,7 +8,9 @@ use crate::{
             ApiError, AppErrorCode, DatabaseErrorCode, WorkspaceErrorCode,
         },
     },
-    types::{RuntimeStatsListItem, WorkspaceInfo},
+    types::{
+        RuntimeStatsListItem, UpdatedWorkspace, WorkspaceInfo, WorkspaceUpdate,
+    },
 };
 
 /// A handle to a specific SquareCloud workspace.
@@ -19,7 +23,8 @@ use crate::{
 ///
 /// | Source file | Methods |
 /// |-------------|---------|
-/// | `resource.rs` | info, apps and databases status, leave, delete |
+/// | `resource.rs` | info, update, apps and databases status, leave, delete |
+/// | `databases.rs` | shared databases |
 /// | `applications.rs` | app membership |
 /// | `members.rs` | invite and member management |
 pub struct WorkspaceResource {
@@ -54,6 +59,38 @@ impl WorkspaceResource {
             .request_endpoint(Endpoint::get_workspace(&self.id))
             .await?
             .into_result_t()
+    }
+
+    /// Renames the workspace and/or changes its icon: what `update` sets and
+    /// nothing else. Only the owner can update it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] if the name or icon is invalid,
+    /// the update sets nothing, or the caller is not the owner.
+    pub async fn update(
+        &self,
+        update: WorkspaceUpdate,
+    ) -> Result<UpdatedWorkspace, ApiError<WorkspaceErrorCode>> {
+        let mut body = Map::new();
+        body.insert("workspaceId".into(), self.id.clone().into());
+        if let Some(name) = update.name {
+            body.insert("name".into(), name.into());
+        }
+        if let Some(icon) = update.icon {
+            let value = match icon {
+                Some((name, color)) => json!({ "name": name, "color": color }),
+                None => Value::Null,
+            };
+            body.insert("icon".into(), value);
+        }
+        let endpoint = Endpoint::update_workspace();
+        let request = endpoint
+            .request_builder(&self.client.http_client, &self.client.base_url)
+            .json(&body)
+            .build()?;
+        self.client.execute_request(request).await?.into_result_t()
     }
 
     /// Returns the runtime status of the applications shared in this

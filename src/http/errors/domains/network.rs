@@ -71,6 +71,10 @@ pub enum NetworkErrorCode {
     /// The application has no subdomain, so it isn't a website and can't
     /// have a custom domain.
     NotAWebsite,
+    /// The outbound capture is off on the application's node.
+    OutboundUnavailable,
+    /// The outbound connections could not be read. Try again later.
+    OutboundFailed,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

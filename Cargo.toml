@@ -109,6 +109,10 @@ name = "app_network_logs"
 path = "examples/apps/network_logs.rs"
 
 [[example]]
+name = "network_outbound"
+path = "examples/apps/network_outbound.rs"
+
+[[example]]
 name = "app_network_performance"
 path = "examples/apps/network_performance.rs"
 
@@ -175,6 +179,14 @@ path = "examples/deployments/list_deploys.rs"
 [[example]]
 name = "set_webhook_integration"
 path = "examples/deployments/set_webhook_integration.rs"
+
+[[example]]
+name = "link_github_app"
+path = "examples/deployments/link_github_app.rs"
+
+[[example]]
+name = "unlink_github_app"
+path = "examples/deployments/unlink_github_app.rs"
 
 [[example]]
 name = "create_database"
@@ -267,6 +279,14 @@ path = "examples/workspaces/create_workspace.rs"
 [[example]]
 name = "get_workspace"
 path = "examples/workspaces/get_workspace.rs"
+
+[[example]]
+name = "update_workspace"
+path = "examples/workspaces/update_workspace.rs"
+
+[[example]]
+name = "share_databases"
+path = "examples/workspaces/share_databases.rs"
 
 [[example]]
 name = "add_apps"

@@ -122,3 +122,19 @@ fn linked_app<'de, D: serde::Deserializer<'de>>(
         app.id.is_some() || app.name.is_some() || app.branch.is_some()
     }))
 }
+
+/// The repository linked through the Square Cloud GitHub App.
+///
+/// Returned by
+/// [`AppResource::link_github_app`](crate::resources::AppResource::link_github_app).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct LinkedRepository {
+    /// GitHub's numeric repository id.
+    pub id: u64,
+    /// The canonical `owner/name`, as GitHub reports it, whatever case or
+    /// form was sent.
+    pub full_name: String,
+    /// The linked branch.
+    pub branch: String,
+}

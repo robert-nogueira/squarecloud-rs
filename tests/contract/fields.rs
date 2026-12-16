@@ -273,6 +273,13 @@ struct Webhook {
     webhook: String,
 }
 
+/// The envelope `link_github_app` unwraps.
+#[derive(Deserialize)]
+struct Linked {
+    #[allow(dead_code)]
+    repository: LinkedRepository,
+}
+
 /// `NetworkLogEntry` as the API sends it, grouped under `client`,
 /// `request` and `response`.
 #[derive(Deserialize, Serialize)]
@@ -360,6 +367,7 @@ async fn report_response_fields_the_crate_does_not_read() {
         ),
         dropped::<Logs>(s, "get", &format!("{app}/logs"), r),
         dropped::<Webhook>(s, "post", &format!("{app}/deploy/webhook"), r),
+        dropped::<Linked>(s, "post", &format!("{app}/deploy/github-app"), r),
         dropped::<FileContent>(s, "get", &format!("{app}/files/content"), r),
         dropped::<Vec<FileInfo>>(s, "get", &format!("{app}/files"), r),
         dropped::<Analytics>(s, "get", &format!("{app}/network/analytics"), r),
@@ -368,6 +376,12 @@ async fn report_response_fields_the_crate_does_not_read() {
             s,
             "get",
             &format!("{app}/network/errors"),
+            r,
+        ),
+        dropped::<OutboundConnections>(
+            s,
+            "get",
+            &format!("{app}/network/outbound"),
             r,
         ),
         dropped_as(
@@ -428,6 +442,7 @@ async fn report_response_fields_the_crate_does_not_read() {
         ),
         dropped::<Vec<WorkspaceInfo>>(s, "get", "/v2/workspaces", r),
         dropped::<NewWorkspace>(s, "post", "/v2/workspaces", r),
+        dropped::<UpdatedWorkspace>(s, "patch", "/v2/workspaces", r),
         dropped::<WorkspaceInfo>(s, "get", "/v2/workspaces/{workspaceId}", r),
         dropped::<InviteCode>(s, "get", "/v2/workspaces/members/code", r),
     ]
