@@ -8,7 +8,6 @@ license = "MIT"
 readme = "README.md"
 include = ["/src/**/*.rs", "/examples/**/*.rs", "/README.md", "/LICENSE"]
 repository = "https://github.com/robert-nogueira/squarecloud-rs"
-homepage = "https://docs.rs/squarecloud"
 documentation = "https://docs.rs/squarecloud"
 keywords = ["squarecloud", "api", "async", "http"]
 categories = ["api-bindings", "web-programming::http-client"]
@@ -310,7 +309,6 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 [dependencies]
 inventory = { version = "0.3", optional = true }
 chrono = { version = "0.4.42", features = ["serde"] }
-phf = { version = "0.13.1", features = ["macros"] }
 reqwest = { version = "0.12.26", default-features = false, features = ["json", "multipart", "stream", "charset", "http2", "macos-system-configuration"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.157"
