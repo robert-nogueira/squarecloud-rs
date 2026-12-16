@@ -37,6 +37,8 @@ pub struct UserInfo {
     pub name: String,
     /// The account holder's email address.
     pub email: String,
+    /// The preferred locale, for example `"pt-BR"` or `"en-US"`.
+    pub locale: String,
     /// The active subscription plan and its resource limits.
     pub plan: Plan,
     /// The UTC timestamp when the account was created.

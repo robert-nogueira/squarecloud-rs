@@ -53,6 +53,62 @@ async fn workspace_info_returns_info() {
         .expect("info() should succeed with mocked 200");
     assert_eq!(info.id, "ws-123");
     assert_eq!(info.name, "My Workspace");
+    assert!(info.databases.is_empty());
+    assert!(info.icon.is_none() && info.owner_features.is_none());
+}
+
+#[tokio::test]
+async fn workspace_info_reads_databases_icon_and_member_details() {
+    let (client, server) = crate::mock_client().await;
+    let mut workspace = workspace_json();
+    workspace["members"] = json!([{
+        "id": "user-123",
+        "name": "Owner",
+        "group": "owner",
+        "joinedAt": "2024-01-01T00:00:00Z",
+        "expires_at": "2027-01-01T00:00:00Z",
+        "last_active_at": null,
+        "alerts": true
+    }]);
+    workspace["databases"] = json!([{
+        "id": "db-1",
+        "name": "main",
+        "type": "mysql",
+        "ram": 1024
+    }]);
+    workspace["icon"] = json!({ "name": "rocket", "color": "teal" });
+    workspace["owner_features"] =
+        json!({ "network_analytics": true, "activity": false });
+    Mock::given(method("GET"))
+        .and(path("/workspaces/ws-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": workspace
+        })))
+        .mount(&server)
+        .await;
+
+    let info = client
+        .workspace("ws-123")
+        .info()
+        .await
+        .expect("info() should succeed with mocked 200");
+    let owner = &info.members[0];
+    assert_eq!(
+        owner.expires_at.map(|at| at.to_rfc3339()).as_deref(),
+        Some("2027-01-01T00:00:00+00:00")
+    );
+    assert_eq!(owner.last_active_at, None);
+    assert_eq!(owner.alerts, Some(true));
+    assert_eq!(info.databases[0].db_type, "mysql");
+    assert_eq!(info.databases[0].ram, 1024);
+    let icon = info.icon.as_ref().expect("icon was sent");
+    assert_eq!(
+        (icon.name.as_deref(), icon.color.as_deref()),
+        (Some("rocket"), Some("teal"))
+    );
+    let features = info.owner_features.as_ref().expect("features were sent");
+    assert!(features.network_analytics && !features.activity);
 }
 
 #[tokio::test]
@@ -89,6 +145,8 @@ async fn workspace_info_accepts_member_without_name() {
         .expect("info() should accept a member with a null name");
     assert_eq!(info.members[0].name.as_deref(), Some("Owner"));
     assert_eq!(info.members[1].name, None);
+    assert_eq!(info.members[1].expires_at, None);
+    assert_eq!(info.members[1].alerts, None);
 }
 
 #[tokio::test]

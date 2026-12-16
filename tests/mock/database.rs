@@ -93,6 +93,7 @@ async fn database_status_returns_runtime_stats() {
     assert!(!status.cpu.is_empty());
     assert!(!status.ram.is_empty());
     assert!(!status.status.is_empty());
+    assert!(!status.restoring);
 }
 
 #[tokio::test]
@@ -107,7 +108,9 @@ async fn database_metrics_returns_vec() {
                     "date": "2024-01-01T00:00:00Z",
                     "cpu": 1.5,
                     "ram": 25.0,
-                    "net": [1000, 2000]
+                    "net": [1000, 2000],
+                    "disk": [10, 20],
+                    "storage": null
                 }
             ]
         })))
@@ -116,7 +119,10 @@ async fn database_metrics_returns_vec() {
 
     let result = client.database("db-123").metrics().await;
     assert!(result.is_ok(), "metrics() failed: {:?}", result.err());
-    assert_eq!(result.expect("metrics() should return vec").len(), 1);
+    let points = result.expect("metrics() should return vec");
+    assert_eq!(points.len(), 1);
+    assert_eq!(points[0].disk, Some([10, 20]));
+    assert_eq!(points[0].storage, None);
 }
 
 #[tokio::test]

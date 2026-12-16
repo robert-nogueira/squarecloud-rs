@@ -51,6 +51,13 @@ pub struct Deploy {
     pub branch: Option<String>,
     /// Files changed. Present only on `commit`-state events.
     pub files: Option<DeployFiles>,
+    /// Why the deploy failed (e.g. `"CLONE_FAILED"`). Present only on
+    /// `error`-state events.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// The failure details. Present on some `error`-state events.
+    #[serde(default)]
+    pub message: Option<String>,
 }
 
 /// The deployment history as the API sends it: one list of events per

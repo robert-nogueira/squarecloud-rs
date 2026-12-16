@@ -14,11 +14,13 @@ async fn me_deserializes_success_response() {
                     "id": "user-123",
                     "name": "Test User",
                     "email": "test@example.com",
+                    "locale": "pt-BR",
                     "created_at": "2024-01-01T00:00:00Z",
                     "plan": {
                         "name": "Starter",
                         "memory": { "limit": 512, "available": 512, "used": 0 },
-                        "duration": null
+                        "duration": null,
+                        "anchor_day": 15
                     }
                 },
                 "applications": [],
@@ -33,4 +35,6 @@ async fn me_deserializes_success_response() {
         .await
         .expect("me() should succeed with mocked 200");
     assert_eq!(me.user.id, "user-123");
+    assert_eq!(me.user.locale, "pt-BR");
+    assert_eq!(me.user.plan.anchor_day, Some(15));
 }

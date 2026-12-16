@@ -63,6 +63,11 @@ pub struct RuntimeStats {
     pub status: String,
     /// Whether the application process is currently running.
     pub running: bool,
+    /// Whether a snapshot restore is queued or running. `status` stays the
+    /// container's own meanwhile (`"exited"` while the restore holds it
+    /// stopped).
+    #[serde(default)]
+    pub restoring: bool,
     /// Disk usage (e.g. `"50MB"` or `52428800` in raw mode).
     #[serde(deserialize_with = "deserialize_as_string")]
     pub storage: String,

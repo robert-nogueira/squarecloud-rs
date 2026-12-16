@@ -15,6 +15,10 @@ pub struct AnalyticsItem {
     pub requests: u64,
     /// Total bytes transferred for this item.
     pub bytes: u64,
+    /// Request bytes received from visitors (uploads, request bodies).
+    /// Only in [`Analytics::visits`].
+    #[serde(default)]
+    pub bytes_in: Option<u64>,
     /// The time period these metrics cover, as an ISO 8601 date string.
     /// `None` in the breakdowns the API sends without a date.
     #[serde(default)]

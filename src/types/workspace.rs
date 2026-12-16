@@ -18,6 +18,17 @@ pub struct WorkspaceMember {
     /// The UTC timestamp when this member joined the workspace.
     #[serde(rename = "joinedAt")]
     pub joined_at: DateTime<Utc>,
+    /// When the member's access ends. `None` when it does not expire.
+    #[serde(default)]
+    pub expires_at: Option<DateTime<Utc>>,
+    /// The member's last activity. The API sends it only to the owner and
+    /// to active admins; `None` otherwise or when unknown.
+    #[serde(default)]
+    pub last_active_at: Option<DateTime<Utc>>,
+    /// Whether the member gets the workspace alerts. The API sends it only
+    /// on the caller's own row and to the owner; `None` otherwise.
+    #[serde(default)]
+    pub alerts: Option<bool>,
 }
 
 /// Summary of an application that belongs to a workspace.
@@ -64,6 +75,57 @@ pub struct WorkspaceInfo {
     /// The UTC timestamp when the workspace was created.
     #[serde(rename = "createdAt")]
     pub created_at: DateTime<Utc>,
+    /// The owner's databases shared with the workspace.
+    #[serde(default)]
+    pub databases: Vec<WorkspaceDatabase>,
+    /// The icon the owner chose. `None` when none was set.
+    #[serde(default)]
+    pub icon: Option<WorkspaceIcon>,
+    /// What the owner's plan gives the members. The API sends it only
+    /// from [`WorkspaceResource::info`](crate::resources::WorkspaceResource::info).
+    #[serde(default)]
+    pub owner_features: Option<OwnerFeatures>,
+}
+
+/// A database shared with a workspace, in [`WorkspaceInfo::databases`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct WorkspaceDatabase {
+    /// The database's unique identifier.
+    pub id: String,
+    /// The database's display name.
+    pub name: String,
+    /// The database engine (e.g. `"postgres"`, `"mysql"`).
+    #[serde(rename = "type")]
+    pub db_type: String,
+    /// RAM allocation in megabytes.
+    pub ram: u32,
+}
+
+/// A workspace's icon, in [`WorkspaceInfo::icon`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct WorkspaceIcon {
+    /// The icon's name (e.g. `"rocket"`, `"database"`).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// The icon's colour (e.g. `"blue"`, `"teal"`).
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// What a workspace owner's plan gives the members, in
+/// [`WorkspaceInfo::owner_features`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OwnerFeatures {
+    /// Whether members can see the network analytics of shared
+    /// applications.
+    #[serde(default)]
+    pub network_analytics: bool,
+    /// Whether members can see the workspace activity.
+    #[serde(default)]
+    pub activity: bool,
 }
 
 impl WorkspaceInfo {
@@ -112,6 +174,9 @@ mod tests {
             members: vec![],
             applications: vec![],
             created_at: Utc::now(),
+            databases: vec![],
+            icon: None,
+            owner_features: None,
         };
         let resource = ws.into_resource(Client::new("test"));
         assert_eq!(resource.id, "ws-abc");

@@ -31,4 +31,10 @@ pub struct Plan {
         with = "chrono::serde::ts_milliseconds_option"
     )]
     pub duration: Option<DateTime<Utc>>,
+    /// The plan's due day (1 to 31, Brasília time): each period ends on
+    /// this day, or on the last day of a month that does not have it.
+    /// `None` on plans that have not renewed since the API introduced it;
+    /// the day of [`duration`](Self::duration) applies to those.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_day: Option<u8>,
 }

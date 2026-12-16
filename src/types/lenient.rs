@@ -13,6 +13,19 @@ pub(crate) fn millis<'de, D: Deserializer<'de>>(
         .map(|value| value.round().clamp(0.0, f64::from(u32::MAX)) as u32))
 }
 
+/// Like [`pair`], but `null` stays `None`: the API sends it for a sample
+/// without a reading.
+pub(crate) fn optional_pair<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<[u64; 2]>, D::Error> {
+    Ok(Option::<Vec<u64>>::deserialize(d)?.map(|values| {
+        [
+            values.first().copied().unwrap_or(0),
+            values.get(1).copied().unwrap_or(0),
+        ]
+    }))
+}
+
 /// A `[received, sent]` pair from a list of any length: missing entries are
 /// 0 and extra ones are ignored.
 pub(crate) fn pair<'de, D: Deserializer<'de>>(

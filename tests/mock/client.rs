@@ -1,6 +1,8 @@
 use serde_json::json;
 use squarecloud::{
-    ApiError, errors::ServiceStatusErrorCode, types::SnapshotOrigin,
+    ApiError,
+    errors::ServiceStatusErrorCode,
+    types::{HealthState, IncidentKind, SnapshotOrigin},
 };
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
@@ -23,6 +25,88 @@ async fn service_status_returns_status() {
         .expect("service_status() should succeed with mocked 200");
     assert!(!status.status.is_empty());
     assert!(!status.message.is_empty());
+    assert_eq!(status.checked_at, None);
+    assert!(!status.stale);
+    assert!(status.components.is_empty() && status.incidents.is_empty());
+}
+
+#[tokio::test]
+async fn service_status_reads_components_services_and_incidents() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/service/status"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "degraded",
+            "message": "Some systems are degraded",
+            "checked_at": "2026-12-16T10:00:00Z",
+            "stale": true,
+            "components": [{ "name": "Florida", "status": "degraded" }],
+            "services": {
+                "api": {
+                    "name": "API",
+                    "status": "operational",
+                    "api_latency": {
+                        "recent_ms": 42.5,
+                        "day_mean_ms": 38.1,
+                        "elevated": false
+                    }
+                }
+            },
+            "dependencies": {
+                "github": {
+                    "name": "GitHub",
+                    "status": "partial",
+                    "summary": "Webhooks are delayed",
+                    "unresolved_incidents": 1,
+                    "degraded_components": 2
+                }
+            },
+            "incidents": [{
+                "type": "maintenance",
+                "title": "Database upgrade",
+                "status": "maintenance",
+                "started_at": "2026-12-16T09:00:00Z",
+                "ends_at": null,
+                "affected": ["Florida"],
+                "update": "In progress",
+                "updated_at": "2026-12-16T09:30:00Z"
+            }, {
+                "type": "postmortem",
+                "title": "Old outage",
+                "status": "operational",
+                "started_at": "2026-12-01T00:00:00Z",
+                "affected": []
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let status = client
+        .service_status()
+        .await
+        .expect("service_status() should succeed with mocked 200");
+    assert_eq!(
+        status.checked_at.map(|at| at.to_rfc3339()).as_deref(),
+        Some("2026-12-16T10:00:00+00:00")
+    );
+    assert!(status.stale);
+    assert_eq!(status.components[0].status, HealthState::Degraded);
+    let api = &status.services["api"];
+    assert_eq!(api.status, HealthState::Operational);
+    let latency = api.api_latency.as_ref().expect("api has latency");
+    assert_eq!(latency.recent_ms, Some(42.5));
+    assert_eq!(latency.elevated, Some(false));
+    let github = &status.dependencies["github"];
+    assert_eq!(github.status, HealthState::Unknown);
+    assert_eq!(github.summary.as_deref(), Some("Webhooks are delayed"));
+    assert_eq!(github.unresolved_incidents, Some(1));
+    let maintenance = &status.incidents[0];
+    assert_eq!(maintenance.kind, IncidentKind::Maintenance);
+    assert_eq!(maintenance.ends_at, None);
+    assert_eq!(maintenance.affected, ["Florida"]);
+    assert!(maintenance.updated_at.is_some());
+    assert_eq!(status.incidents[1].kind, IncidentKind::Unknown);
+    assert_eq!(status.incidents[1].update, None);
 }
 
 #[tokio::test]
@@ -277,6 +361,7 @@ async fn upload_app_reads_domain_as_subdomain() {
         .await
         .expect("upload_app() should succeed with mocked 200");
     assert_eq!(app.subdomain.as_deref(), Some("my-app.squareweb.app"));
+    assert_eq!(app.cluster.as_deref(), Some("florida-free-1"));
 }
 
 #[tokio::test]
@@ -296,7 +381,8 @@ async fn create_database_returns_database() {
                 "type": "postgres",
                 "password": "secret",
                 "certificate": "cert-pem",
-                "connection_url": "postgres://localhost/mydb"
+                "connection_url": "postgres://localhost/mydb",
+                "cluster": "florida-1"
             }
         })))
         .mount(&server)

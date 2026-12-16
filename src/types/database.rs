@@ -22,6 +22,14 @@ pub struct DatabaseMetrics {
     /// Network byte counts as `[bytes_in, bytes_out]`.
     #[serde(default, deserialize_with = "super::lenient::pair")]
     pub net: [u64; 2],
+    /// Disk I/O as `[bytes_read, bytes_written]`, counted since the
+    /// database started: the difference between two samples is the I/O of
+    /// that interval, and a lower total means it restarted. `None` on a
+    /// sample without a reading.
+    #[serde(default, deserialize_with = "super::lenient::optional_pair")]
+    pub disk: Option<[u64; 2]>,
+    /// Disk space in use, in bytes. `None` on a sample without a reading.
+    pub storage: Option<u64>,
 }
 
 /// The type of managed database engine to provision.
@@ -117,6 +125,8 @@ pub struct Database {
     pub certificate: Option<String>,
     /// The full connection URL including credentials.
     pub connection_url: String,
+    /// The cluster the database was created on.
+    pub cluster: String,
 }
 
 /// Selects which credential to regenerate when calling
@@ -169,6 +179,7 @@ mod tests {
             password: "pass".to_string(),
             certificate: Some("cert".to_string()),
             connection_url: "postgres://localhost/test".to_string(),
+            cluster: "us-east".to_string(),
         };
         let resource = db.into_resource(Client::new("test"));
         assert_eq!(resource.id, "db-abc");

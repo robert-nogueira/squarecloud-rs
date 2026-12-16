@@ -38,6 +38,9 @@ pub struct UploadedApp {
     pub cpu: f32,
     /// Detected runtime language and version.
     pub language: AppLanguage,
+    /// The cluster the application was deployed to.
+    #[serde(default)]
+    pub cluster: Option<String>,
 }
 
 impl UploadedApp {
@@ -71,6 +74,12 @@ pub struct AppInfo {
     pub domain: Option<String>,
     /// A custom domain configured by the owner, if any.
     pub custom: Option<String>,
+    /// The description from `squarecloud.app`, if one is set. The API
+    /// sends it as `desc`.
+    #[serde(default, rename = "desc")]
+    pub description: Option<String>,
+    /// The UTC timestamp when the application was created.
+    pub created_at: DateTime<Utc>,
 }
 
 impl AppInfo {
@@ -102,6 +111,7 @@ mod tests {
                 name: "rust".to_string(),
                 version: "1.80".to_string(),
             },
+            cluster: None,
         };
         let resource = app.into_resource(client());
         assert_eq!(resource.id, "app-abc");
@@ -118,6 +128,8 @@ mod tests {
             language: "rust".to_string(),
             domain: None,
             custom: None,
+            description: None,
+            created_at: chrono::Utc::now(),
         };
         let resource = info.into_resource(client());
         assert_eq!(resource.id, "app-xyz");
@@ -166,4 +178,12 @@ pub struct AppMetrics {
     /// Network byte counts as `[bytes_in, bytes_out]`.
     #[serde(default, deserialize_with = "super::lenient::pair")]
     pub net: [u64; 2],
+    /// Disk I/O as `[bytes_read, bytes_written]`, counted since the
+    /// application started: the difference between two samples is the I/O
+    /// of that interval, and a lower total means it restarted. `None` on a
+    /// sample without a reading.
+    #[serde(default, deserialize_with = "super::lenient::optional_pair")]
+    pub disk: Option<[u64; 2]>,
+    /// Disk space in use, in bytes. `None` on a sample without a reading.
+    pub storage: Option<u64>,
 }

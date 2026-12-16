@@ -6,6 +6,7 @@ use squarecloud::{
     errors::{AppErrorCode, NetworkErrorCode, SnapshotErrorCode},
     types::AnalyticsFilters,
     types::DeploySource,
+    types::DnsObservation,
     types::DnsRecordType,
     types::FileType,
     types::RealtimeEvent,
@@ -30,7 +31,9 @@ async fn app_info_matches_uploaded() {
                 "ram": 512,
                 "language": "javascript",
                 "domain": null,
-                "custom": null
+                "custom": null,
+                "desc": "test bot",
+                "created_at": "2024-01-01T00:00:00Z"
             }
         })))
         .mount(&server)
@@ -45,6 +48,8 @@ async fn app_info_matches_uploaded() {
     assert_eq!(info.name, "squarecloud-rs-test");
     assert_eq!(info.ram, 512);
     assert!(!info.language.is_empty());
+    assert_eq!(info.description.as_deref(), Some("test bot"));
+    assert_eq!(info.created_at.to_rfc3339(), "2024-01-01T00:00:00+00:00");
 }
 
 #[tokio::test]
@@ -59,6 +64,7 @@ async fn app_status_returns_runtime_stats() {
                 "ram": "128/512MB",
                 "status": "running",
                 "running": true,
+                "restoring": true,
                 "storage": "50MB",
                 "network": { "total": "1MB", "now": "0KB" },
                 "uptime": 1700000000000i64
@@ -77,6 +83,7 @@ async fn app_status_returns_runtime_stats() {
     assert!(!status.status.is_empty());
     assert!(!status.storage.is_empty());
     assert!(status.uptime.is_some());
+    assert!(status.restoring);
 }
 
 #[tokio::test]
@@ -340,6 +347,8 @@ async fn app_analytics_reads_items_without_type_or_date() {
         .await
         .expect("analytics() should succeed with mocked 200");
     assert_eq!(analytics.visits[0].item_type, None);
+    assert_eq!(analytics.visits[0].bytes_in, Some(10));
+    assert_eq!(analytics.ips[0].bytes_in, None);
     assert_eq!(
         analytics.visits[0].date.as_deref(),
         Some("2026-05-21T10:00:00Z")
@@ -429,13 +438,18 @@ async fn app_dns_records_returns_all_records() {
                     "type": "txt",
                     "name": "_cf-custom-hostname.example.com",
                     "value": "abc123-4567-89ab-cdef-0123456789ab",
-                    "status": "pending"
+                    "status": "pending",
+                    "observed": "stale",
+                    "fallback": true
                 },
                 {
                     "type": "txt",
                     "name": "_acme-challenge.example.com",
                     "value": "AbCdEfGhIjKlMnOpQrStUvWxYz",
-                    "status": "pending_validation"
+                    "status": "pending_validation",
+                    "errors": ["TXT record not found"],
+                    "observed": "mismatch",
+                    "optional": true
                 },
                 {
                     "type": "cname",
@@ -447,7 +461,8 @@ async fn app_dns_records_returns_all_records() {
                     "type": "a",
                     "name": "example.com",
                     "value": "203.0.113.10",
-                    "status": "active"
+                    "status": "active",
+                    "proxied": true
                 }
             ]
         })))
@@ -463,6 +478,17 @@ async fn app_dns_records_returns_all_records() {
     assert_eq!(records[0].record_type, DnsRecordType::Txt);
     assert_eq!(records[2].record_type, DnsRecordType::Cname);
     assert_eq!(records[3].record_type, DnsRecordType::Unknown);
+    assert!(records[3].proxied);
+    assert!(
+        !records[2].proxied && !records[2].fallback && !records[2].optional
+    );
+    assert!(records[2].errors.is_empty());
+    assert_eq!(records[2].observed, None);
+    assert_eq!(records[1].errors, ["TXT record not found"]);
+    assert_eq!(records[1].observed, Some(DnsObservation::Mismatch));
+    assert!(records[1].optional);
+    assert_eq!(records[0].observed, Some(DnsObservation::Unknown));
+    assert!(records[0].fallback);
     assert_eq!(records[2].value, "cname.squareweb.app");
 }
 
@@ -1145,7 +1171,11 @@ async fn app_metrics_reads_points_with_missing_fields() {
         .expect("metrics() should succeed with mocked 200");
     assert_eq!(points[0].ram, 0.0);
     assert_eq!(points[0].net, [7, 0]);
+    assert_eq!(points[0].disk, None);
+    assert_eq!(points[0].storage, None);
     assert_eq!(points[1].net, [1, 2]);
+    assert_eq!(points[1].disk, Some([3, 4]));
+    assert_eq!(points[1].storage, Some(5));
 }
 
 #[tokio::test]
@@ -1409,7 +1439,13 @@ async fn app_list_deploys_flattens_one_list_per_deployment() {
                     }
                 ],
                 [
-                    { "id": "deploy-0", "state": "error", "source": "api" },
+                    {
+                        "id": "deploy-0",
+                        "state": "error",
+                        "source": "api",
+                        "code": "CLONE_FAILED",
+                        "message": "repository not found"
+                    },
                     {
                         "id": "deploy-1",
                         "state": "commit",
@@ -1446,6 +1482,9 @@ async fn app_list_deploys_flattens_one_list_per_deployment() {
     assert_eq!(files.modified, ["src/index.js"]);
     assert!(matches!(deploys[2].source, Some(DeploySource::Git)));
     assert!(matches!(deploys[3].source, Some(DeploySource::Unknown)));
+    assert_eq!(deploys[3].code.as_deref(), Some("CLONE_FAILED"));
+    assert_eq!(deploys[3].message.as_deref(), Some("repository not found"));
+    assert_eq!(deploys[2].code, None);
 }
 
 #[tokio::test]
