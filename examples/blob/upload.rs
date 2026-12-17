@@ -1,4 +1,4 @@
-use squarecloud::{Client, types::UploadOptions};
+use squarecloud::{Client, types::BlobUploadOptions};
 
 #[tokio::main]
 async fn main() {
@@ -8,14 +8,11 @@ async fn main() {
     let bytes = std::fs::read("my-file.png").unwrap();
     let object = client
         .blob()
-        .upload(
+        .upload_with(
             "my_image",
             "my-file.png",
             bytes,
-            UploadOptions {
-                prefix: Some("images".to_string()),
-                ..Default::default()
-            },
+            BlobUploadOptions::new().prefix("images"),
         )
         .await
         .unwrap();

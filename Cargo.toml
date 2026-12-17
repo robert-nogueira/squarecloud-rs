@@ -269,6 +269,30 @@ name = "blob_stats"
 path = "examples/blob/stats.rs"
 
 [[example]]
+name = "blob_folders"
+path = "examples/blob/folders.rs"
+
+[[example]]
+name = "blob_delete_many"
+path = "examples/blob/delete_many.rs"
+
+[[example]]
+name = "blob_info"
+path = "examples/blob/info.rs"
+
+[[example]]
+name = "blob_make_private"
+path = "examples/blob/make_private.rs"
+
+[[example]]
+name = "blob_rename"
+path = "examples/blob/rename.rs"
+
+[[example]]
+name = "blob_download_url"
+path = "examples/blob/download_url.rs"
+
+[[example]]
 name = "all_workspaces"
 path = "examples/workspaces/all_workspaces.rs"
 

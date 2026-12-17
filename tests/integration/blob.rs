@@ -1,4 +1,4 @@
-use squarecloud::types::UploadOptions;
+use squarecloud::types::BlobUploadOptions;
 
 #[tokio::test]
 async fn blob_upload_and_list_and_delete() {
@@ -8,7 +8,7 @@ async fn blob_upload_and_list_and_delete() {
     let bytes: Vec<u8> = vec![b'a'; 1024];
     let object = client
         .blob()
-        .upload("hello", "hello.txt", bytes, UploadOptions::default())
+        .upload_with("hello", "hello.txt", bytes, BlobUploadOptions::new())
         .await
         .expect("blob upload() should succeed");
     // The stored extension comes from the multipart filename.

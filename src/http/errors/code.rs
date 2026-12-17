@@ -60,10 +60,9 @@ impl ErrorCode {
         // answers it transiently: the OpenAPI spec, the API and Blob error
         // references or the changelog (UPLOAD_BUSY on POST /v2/apps and its
         // /commit, no longer sent since 2026-11-19 but kept for older
-        // clusters). The
-        // spec's 504 "try again" on the GitHub App deploy route is
-        // VALIDATION_TIMEOUT, a route the crate does not implement yet. A
-        // code known only by name in the spec's global enum is not listed.
+        // clusters). On the GitHub App deploy route the spec's 504 and 502
+        // "try again" are VALIDATION_TIMEOUT and FAILED_TO_FETCH. A code
+        // known only by name in the spec's global enum is not listed.
         self.is_rate_limited()
             || matches!(
                 self.as_str(),
@@ -75,9 +74,13 @@ impl ErrorCode {
                     | "SNAPSHOT_IN_PROGRESS"
                     | "CLUSTER_MAINTENANCE_TRY_LATER"
                     | "VALIDATION_TIMEOUT"
+                    | "FAILED_TO_FETCH"
                     | "TOO_MANY_CONCURRENT_UPLOADS"
+                    | "TOO_MANY_CONCURRENT_CHUNKS"
                     | "PRIVATE_STORAGE_UNAVAILABLE"
                     | "PUBLIC_STORAGE_UNAVAILABLE"
+                    | "STORAGE_UNAVAILABLE"
+                    | "OBJECT_BUSY"
                     | "READ_FAILED"
                     | "WRITE_FAILED"
                     | "SNAPSHOTS_UNAVAILABLE"
@@ -126,9 +129,9 @@ impl<C: ServiceErrorCode> PartialEq<C> for ErrorCode {
 mod tests {
     use super::ErrorCode;
     use crate::http::errors::{
-        AppErrorCode, BlobErrorCode, DatabaseErrorCode, EnvErrorCode,
-        FileErrorCode, NetworkErrorCode, ServiceErrorCode, SnapshotErrorCode,
-        UploadErrorCode,
+        AppErrorCode, BlobErrorCode, DatabaseErrorCode, DeployErrorCode,
+        EnvErrorCode, FileErrorCode, NetworkErrorCode, ServiceErrorCode,
+        SnapshotErrorCode, UploadErrorCode,
     };
 
     #[test]
@@ -164,8 +167,13 @@ mod tests {
             SnapshotErrorCode::SnapshotInProgress.erase(),
             DatabaseErrorCode::ClusterMaintenanceTryLater.erase(),
             BlobErrorCode::TooManyConcurrentUploads.erase(),
+            BlobErrorCode::TooManyConcurrentChunks.erase(),
             BlobErrorCode::PrivateStorageUnavailable.erase(),
             BlobErrorCode::PublicStorageUnavailable.erase(),
+            BlobErrorCode::StorageUnavailable.erase(),
+            BlobErrorCode::ObjectBusy.erase(),
+            DeployErrorCode::ValidationTimeout.erase(),
+            DeployErrorCode::FailedToFetch.erase(),
             FileErrorCode::ReadFailed.erase(),
             FileErrorCode::WriteFailed.erase(),
             EnvErrorCode::ReadFailed.erase(),
@@ -173,10 +181,7 @@ mod tests {
             SnapshotErrorCode::SnapshotsUnavailable.erase(),
             DatabaseErrorCode::UpgradeInProgress.erase(),
         ];
-        // Only documented for the GitHub App deploy route, which no domain
-        // enum covers yet.
-        let uncatalogued = ["VALIDATION_TIMEOUT"].map(ErrorCode::from);
-        for code in catalogued.iter().chain(&uncatalogued) {
+        for code in &catalogued {
             assert!(code.is_retryable(), "{code}");
             assert!(!code.is_rate_limited(), "{code}");
         }

@@ -58,7 +58,7 @@ impl EndpointBuilder {
             let qs = self
                 .queries
                 .iter()
-                .map(|(k, v)| format!("{k}={v}"))
+                .map(|(k, v)| format!("{k}={}", encode_query_value(v)))
                 .collect::<Vec<_>>()
                 .join("&");
             path.push_str(&qs);
@@ -115,6 +115,28 @@ pub struct EndpointSpec {
 #[cfg(feature = "__test-utils")]
 inventory::collect!(EndpointSpec);
 
+/// Percent-encodes a query value. Unreserved characters, `/` and `:` are
+/// kept, so ids, prefixes and timestamps stay readable; JSON, spaces, `&`,
+/// `#`, `+` and `=` are encoded.
+fn encode_query_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'.'
+            | b'_'
+            | b'~'
+            | b'/'
+            | b':' => out.push(byte as char),
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 impl Endpoint {
     /// Creates an `EndpointBuilder` for the given URL path template and HTTP
     /// method.
@@ -154,6 +176,21 @@ mod tests {
     use reqwest::Method;
 
     use super::Endpoint;
+
+    #[test]
+    fn query_values_are_percent_encoded() {
+        let ep = Endpoint::builder("/x", Method::GET)
+            .query("id", "pub/1/a_b-c.d~e:f")
+            .query("meta", r#"{"k":"v w"}"#)
+            .query("cc", "max-age=60&x#y+z")
+            .query("name", "café")
+            .build();
+        assert_eq!(
+            ep.path,
+            "/x?id=pub/1/a_b-c.d~e:f&meta=%7B%22k%22:%22v%20w%22%7D\
+             &cc=max-age%3D60%26x%23y%2Bz&name=caf%C3%A9"
+        );
+    }
 
     #[test]
     fn param_substitutes_placeholder() {

@@ -1,25 +1,77 @@
 use reqwest::Method;
 use serde_json::json;
 
-use crate::types::UploadOptions;
+use crate::types::{BlobDownloadOptions, BlobListOptions, BlobUploadOptions};
 
 use super::Endpoint;
 
 impl Endpoint {
-    pub(crate) fn blob_upload(name: &str, opts: &UploadOptions) -> Self {
+    pub(crate) fn blob_upload(name: &str, opts: &BlobUploadOptions) -> Self {
         let mut b =
             Self::builder("/objects", Method::POST).query("name", name);
+        for (key, value) in opts.query() {
+            b = b.query(key, &value);
+        }
+        b.build()
+    }
+
+    pub(crate) fn blob_list_with(opts: &BlobListOptions) -> Self {
+        let mut b = Self::builder("/objects", Method::GET);
         if let Some(p) = &opts.prefix {
             b = b.query("prefix", p);
         }
-        if let Some(expire) = opts.expire_query() {
-            b = b.query("expire", &expire);
+        if opts.folders {
+            b = b.query("delimiter", "/");
         }
-        if let Some(h) = opts.security_hash {
-            b = b.query("security_hash", &h.to_string());
+        if let Some(private) = opts.private {
+            b = b.query("private", &private.to_string());
         }
-        if let Some(d) = opts.auto_download {
-            b = b.query("auto_download", &d.to_string());
+        if let Some(limit) = opts.limit {
+            b = b.query("limit", &limit.to_string());
+        }
+        if let Some(cursor) = &opts.cursor {
+            b = b.query("cursor", cursor);
+        }
+        b.build()
+    }
+
+    pub(crate) fn blob_delete_many(objects: &[&str]) -> Self {
+        Self::builder("/objects", Method::DELETE)
+            .json(json!({ "objects": objects }))
+            .build()
+    }
+
+    pub(crate) fn blob_info(object: &str) -> Self {
+        Self::builder("/objects/info", Method::GET)
+            .query("object", object)
+            .build()
+    }
+
+    pub(crate) fn blob_update(body: serde_json::Value) -> Self {
+        Self::builder("/objects", Method::PATCH).json(body).build()
+    }
+
+    pub(crate) fn blob_copy(body: serde_json::Value) -> Self {
+        Self::builder("/objects/copy", Method::POST)
+            .json(body)
+            .build()
+    }
+
+    pub(crate) fn blob_download(
+        object: &str,
+        opts: &BlobDownloadOptions,
+    ) -> Self {
+        let mut b = Self::builder("/objects/download", Method::GET)
+            .query("object", object)
+            .query("redirect", "false");
+        if let Some(seconds) = opts.expires_in {
+            b = b.query("expires", &seconds.to_string());
+        }
+        if let Some(disposition) = opts.disposition {
+            b = b.query("disposition", disposition.as_str());
+        }
+        if let Some(name) = &opts.filename {
+            b = b.query("filename", name);
         }
         b.build()
     }
@@ -50,6 +102,7 @@ impl Endpoint {
 }
 
 #[cfg(test)]
+#[allow(deprecated)]
 mod tests {
     use super::Endpoint;
     use crate::types::{BlobExpiry, UploadOptions};
@@ -80,7 +133,8 @@ mod tests {
 
     #[test]
     fn blob_upload_with_no_options_only_sends_name() {
-        let ep = Endpoint::blob_upload("photo", &UploadOptions::default());
+        let ep =
+            Endpoint::blob_upload("photo", &UploadOptions::default().into());
         assert_eq!(ep.path, "/objects?name=photo");
     }
 
@@ -93,7 +147,7 @@ mod tests {
             auto_download: Some(false),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts);
+        let ep = Endpoint::blob_upload("photo", &opts.into());
         assert_eq!(
             ep.path,
             "/objects?name=photo&prefix=images&expire=6h\
@@ -107,30 +161,28 @@ mod tests {
             expiry: Some(BlobExpiry::Days(30)),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts);
+        let ep = Endpoint::blob_upload("photo", &opts.into());
         assert_eq!(ep.path, "/objects?name=photo&expire=30d");
     }
 
     #[test]
-    #[allow(deprecated)]
     fn blob_upload_still_sends_deprecated_expire_in_days() {
         let opts = UploadOptions {
             expire: Some(30),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts);
+        let ep = Endpoint::blob_upload("photo", &opts.into());
         assert_eq!(ep.path, "/objects?name=photo&expire=30d");
     }
 
     #[test]
-    #[allow(deprecated)]
     fn blob_upload_prefers_expiry_over_deprecated_expire() {
         let opts = UploadOptions {
             expire: Some(30),
             expiry: Some(BlobExpiry::Hours(12)),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts);
+        let ep = Endpoint::blob_upload("photo", &opts.into());
         assert_eq!(ep.path, "/objects?name=photo&expire=12h");
     }
 

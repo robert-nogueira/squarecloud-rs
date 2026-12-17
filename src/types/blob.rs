@@ -1,8 +1,19 @@
-use jiff::Timestamp;
+use std::collections::BTreeMap;
+
+use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 
+use crate::errors::BlobErrorCode;
+
 /// Options for a blob upload request.
+///
+/// Superseded by [`BlobUploadOptions`], which also covers visibility,
+/// overwriting, caching, disposition, metadata and checksums.
 #[derive(Debug, Clone, Default)]
+#[deprecated(
+    since = "0.6.2",
+    note = "use `BlobUploadOptions` with `BlobResource::upload_with`"
+)]
 pub struct UploadOptions {
     /// Folder path for the object: up to 8 segments separated by `/` and
     /// 256 characters in total, each segment following the same pattern as
@@ -26,12 +37,197 @@ pub struct UploadOptions {
     pub auto_download: Option<bool>,
 }
 
-impl UploadOptions {
-    #[allow(deprecated)]
-    pub(crate) fn expire_query(&self) -> Option<String> {
-        self.expiry
-            .or(self.expire.map(BlobExpiry::Days))
-            .map(BlobExpiry::to_query)
+#[allow(deprecated)]
+impl From<UploadOptions> for BlobUploadOptions {
+    fn from(old: UploadOptions) -> Self {
+        BlobUploadOptions {
+            prefix: old.prefix,
+            expiry: old.expiry.or(old.expire.map(BlobExpiry::Days)),
+            security_hash: old.security_hash,
+            auto_download: old.auto_download,
+            ..Default::default()
+        }
+    }
+}
+
+/// Options for [`BlobResource::upload_with`](crate::resources::BlobResource::upload_with)
+/// and for opening a chunked upload. Only what is set is sent; for the
+/// rest, the account's rule for the prefix or the API default applies.
+///
+/// ```
+/// use squarecloud::types::{BlobExpiry, BlobUploadOptions};
+///
+/// let options = BlobUploadOptions::new()
+///     .prefix("invoices")
+///     .private(true)
+///     .expiry(BlobExpiry::Days(30))
+///     .metadata("customer", "42");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct BlobUploadOptions {
+    pub(crate) prefix: Option<String>,
+    pub(crate) private: Option<bool>,
+    pub(crate) expiry: Option<BlobExpiry>,
+    pub(crate) security_hash: Option<bool>,
+    pub(crate) overwrite: Option<bool>,
+    pub(crate) disposition: Option<BlobDisposition>,
+    pub(crate) auto_download: Option<bool>,
+    pub(crate) cache_control: Option<String>,
+    pub(crate) metadata: BTreeMap<String, String>,
+    pub(crate) checksum_sha256: Option<String>,
+}
+
+impl BlobUploadOptions {
+    /// Options that set nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Folder path for the object: up to 8 segments separated by `/` and
+    /// 256 characters in total, each following the pattern of the name.
+    #[must_use]
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    /// `true` stores the object without a public URL. Private objects
+    /// always get a security hash.
+    #[must_use]
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = Some(private);
+        self
+    }
+
+    /// Deletes the object after this long.
+    #[must_use]
+    pub fn expiry(mut self, expiry: BlobExpiry) -> Self {
+        self.expiry = Some(expiry);
+        self
+    }
+
+    /// `true` adds a random suffix to the name, so the URL cannot be
+    /// guessed and a new upload never replaces an old one. `false` is
+    /// refused on a private object.
+    #[must_use]
+    pub fn security_hash(mut self, on: bool) -> Self {
+        self.security_hash = Some(on);
+        self
+    }
+
+    /// `false` refuses to replace an object with the same name and prefix
+    /// ([`BlobErrorCode::ObjectAlreadyExists`]). The API default is `true`.
+    #[must_use]
+    pub fn overwrite(mut self, on: bool) -> Self {
+        self.overwrite = Some(on);
+        self
+    }
+
+    /// Whether browsers open the object or download it under its original
+    /// name.
+    #[must_use]
+    pub fn disposition(mut self, disposition: BlobDisposition) -> Self {
+        self.disposition = Some(disposition);
+        self
+    }
+
+    /// `true` makes browsers download the object instead of opening it,
+    /// whatever its type.
+    #[must_use]
+    pub fn auto_download(mut self, on: bool) -> Self {
+        self.auto_download = Some(on);
+        self
+    }
+
+    /// How long the CDN and browsers keep the object: `"immutable"`,
+    /// `"max-age=N"` (60 to 31536000 seconds; outside Enterprise, under a
+    /// day is raised to a day) or `"no-cache"` (Enterprise only).
+    #[must_use]
+    pub fn cache_control(mut self, value: impl Into<String>) -> Self {
+        self.cache_control = Some(value.into());
+        self
+    }
+
+    /// Adds a metadata entry, returned by
+    /// [`BlobResource::info`](crate::resources::BlobResource::info). Keys
+    /// use `a-z`, `0-9` and `-`; up to 5 keys and 512 bytes in total. Pro
+    /// and Enterprise only.
+    #[must_use]
+    pub fn metadata(
+        mut self,
+        key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.metadata.insert(key.into(), value.into());
+        self
+    }
+
+    /// The SHA-256 of the file, as 64 lowercase hex characters. When it
+    /// does not match, nothing is stored
+    /// ([`BlobErrorCode::ChecksumMismatch`]).
+    #[must_use]
+    pub fn checksum_sha256(mut self, hex: impl Into<String>) -> Self {
+        self.checksum_sha256 = Some(hex.into());
+        self
+    }
+
+    /// The query parameters these options send, in a fixed order.
+    pub(crate) fn query(&self) -> Vec<(&'static str, String)> {
+        let mut q = Vec::new();
+        if let Some(prefix) = &self.prefix {
+            q.push(("prefix", prefix.clone()));
+        }
+        if let Some(private) = self.private {
+            q.push(("private", private.to_string()));
+        }
+        if let Some(expiry) = self.expiry {
+            q.push(("expire", expiry.to_query()));
+        }
+        if let Some(on) = self.security_hash {
+            q.push(("security_hash", on.to_string()));
+        }
+        if let Some(on) = self.overwrite {
+            q.push(("overwrite", on.to_string()));
+        }
+        if let Some(disposition) = self.disposition {
+            q.push(("disposition", disposition.as_str().to_owned()));
+        }
+        if let Some(on) = self.auto_download {
+            q.push(("auto_download", on.to_string()));
+        }
+        if let Some(cache) = &self.cache_control {
+            q.push(("cache_control", cache.clone()));
+        }
+        if !self.metadata.is_empty() {
+            let json = serde_json::to_string(&self.metadata)
+                .expect("a map of strings always serializes");
+            q.push(("metadata", json));
+        }
+        if let Some(hex) = &self.checksum_sha256 {
+            q.push(("checksum_sha256", hex.clone()));
+        }
+        q
+    }
+}
+
+/// Whether browsers open a blob object or download it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum BlobDisposition {
+    /// Open in the browser.
+    Inline,
+    /// Download, under the original file name.
+    Attachment,
+}
+
+impl BlobDisposition {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            BlobDisposition::Inline => "inline",
+            BlobDisposition::Attachment => "attachment",
+        }
     }
 }
 
@@ -116,6 +312,10 @@ pub struct BlobObjectList {
     /// page; `None` on the last page.
     #[serde(default, rename = "continuationToken")]
     pub continuation_token: Option<String>,
+    /// The folders below the prefix, each ending in `/`. Filled only with
+    /// [`BlobListOptions::folders`].
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 /// Current usage statistics for the blob plan.
@@ -134,6 +334,69 @@ pub struct BlobUsage {
 pub struct BlobPlan {
     /// Bytes of storage included in the plan at no extra cost.
     pub included: u64,
+    /// The previous quota while a transition lasts; `None` otherwise.
+    #[serde(default)]
+    pub legacy: Option<BlobLegacyQuota>,
+}
+
+/// A previous storage quota still in force, in [`BlobPlan::legacy`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobLegacyQuota {
+    /// The previous quota, in bytes.
+    pub included: u64,
+    /// When it ends; `None` for a lifetime plan.
+    #[serde(default)]
+    pub until: Option<Timestamp>,
+}
+
+/// The paid storage above the included quota, in [`BlobStats::overage`].
+/// It is turned on and off from the dashboard.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobOverage {
+    /// Whether overage is on.
+    pub enabled: bool,
+    /// The cap above the included quota, in bytes; 0 when overage is off.
+    pub cap: u64,
+    /// Whether overage is paused because an overage invoice is unpaid.
+    pub suspended: bool,
+    /// What storage can reach through uploads, in bytes.
+    pub limit: u64,
+    /// The highest cap the plan allows, in GB: `Some(0)` when the plan has
+    /// no overage, `None` when there is no ceiling.
+    #[serde(default)]
+    pub max_gb: Option<u64>,
+}
+
+/// Today's downloads against the daily limit, in
+/// [`BlobStats::downloads`]. Files served from the CDN do not count.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobDownloads {
+    /// Data downloaded today (UTC), in bytes.
+    pub bytes: u64,
+    /// Downloads today (UTC).
+    pub count: u64,
+    /// Today's limit of data downloaded, in bytes.
+    pub limit_bytes: u64,
+    /// The plan's daily limit of downloads.
+    pub limit_count: u64,
+    /// When the count starts over (00:00 UTC).
+    pub resets_at: Timestamp,
+}
+
+/// One day of storage, in [`BlobMonth::daily`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobDailyUsage {
+    /// The day (UTC).
+    pub day: Date,
+    /// The storage counted that day, in bytes.
+    pub storage: u64,
+    /// The storage billed that day, in bytes: what was above the included
+    /// quota, up to the overage cap.
+    pub billable: u64,
 }
 
 /// Estimated billing breakdown for the current billing period.
@@ -149,6 +412,22 @@ pub struct BlobBilling {
     pub objects_price: f64,
     /// Combined cost estimate for the billing period.
     pub total_estimate: f64,
+    /// The month's projected average billable storage, in bytes.
+    #[serde(default)]
+    pub billable: Option<u64>,
+    /// The overage price per GB-month, in BRL.
+    #[serde(default, rename = "pricePerGB")]
+    pub price_per_gb: Option<f64>,
+    /// GB-months billed at `price_per_gb` before the lower price applies.
+    #[serde(default, rename = "tierGB")]
+    pub tier_gb: Option<f64>,
+    /// The price per GB-month past `tier_gb`, in BRL.
+    #[serde(default, rename = "tierPricePerGB")]
+    pub tier_price_per_gb: Option<f64>,
+    /// The minimum of a usage invoice, in BRL, for Blob Storage and the AI
+    /// Gateway together.
+    #[serde(default)]
+    pub minimum: Option<f64>,
 }
 
 /// Storage usage averaged over the current month.
@@ -159,6 +438,9 @@ pub struct BlobMonth {
     pub days: u32,
     /// Average of those daily samples, in bytes.
     pub average_storage: f64,
+    /// One entry per day of the month so far.
+    #[serde(default)]
+    pub daily: Vec<BlobDailyUsage>,
 }
 
 /// Full statistics for the blob storage account.
@@ -174,4 +456,496 @@ pub struct BlobStats {
     /// This month's average usage; `None` until the month has a sample.
     #[serde(default)]
     pub month: Option<BlobMonth>,
+    /// The overage settings.
+    #[serde(default)]
+    pub overage: Option<BlobOverage>,
+    /// Today's downloads against the daily limit.
+    #[serde(default)]
+    pub downloads: Option<BlobDownloads>,
+}
+
+/// Options for
+/// [`BlobResource::list_with`](crate::resources::BlobResource::list_with).
+///
+/// The order of the results is not guaranteed, and a page can hold fewer
+/// than `limit` objects while more remain: keep requesting until
+/// `continuation_token` is `None`.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct BlobListOptions {
+    pub(crate) prefix: Option<String>,
+    pub(crate) folders: bool,
+    pub(crate) private: Option<bool>,
+    pub(crate) limit: Option<u16>,
+    pub(crate) cursor: Option<String>,
+}
+
+impl BlobListOptions {
+    /// Lists everything, up to 1000 entries per page.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Only objects whose path starts with `prefix` (such as `"images/"`).
+    #[must_use]
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    /// Groups what is below the next `/` into
+    /// [`BlobObjectList::folders`] instead of listing it, like a directory
+    /// listing.
+    #[must_use]
+    pub fn folders(mut self) -> Self {
+        self.folders = true;
+        self
+    }
+
+    /// `true` lists only private objects, `false` only public ones.
+    #[must_use]
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = Some(private);
+        self
+    }
+
+    /// Entries per page, from 1 to 1000.
+    #[must_use]
+    pub fn limit(mut self, limit: u16) -> Self {
+        self.limit = Some(limit);
+        self
+    }
+
+    /// Continues from the
+    /// [`continuation_token`](BlobObjectList::continuation_token) of the
+    /// previous page.
+    #[must_use]
+    pub fn cursor(mut self, token: impl Into<String>) -> Self {
+        self.cursor = Some(token.into());
+        self
+    }
+}
+
+/// The outcome of
+/// [`BlobResource::delete_many`](crate::resources::BlobResource::delete_many).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobDeleteResult {
+    /// The ids that were deleted.
+    #[serde(default)]
+    pub deleted: Vec<String>,
+    /// The ids that did not exist.
+    #[serde(default)]
+    pub not_found: Vec<String>,
+    /// The ids that could not be deleted. Retry them.
+    #[serde(default)]
+    pub failed: Vec<BlobDeleteFailure>,
+}
+
+/// An object a batch delete could not remove, in
+/// [`BlobDeleteResult::failed`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobDeleteFailure {
+    /// The object id.
+    pub id: String,
+    /// Why, such as [`BlobErrorCode::ObjectBusy`].
+    pub code: BlobErrorCode,
+}
+
+/// Everything Blob Storage knows about one object, from
+/// [`BlobResource::info`](crate::resources::BlobResource::info).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobObjectInfo {
+    /// The object id.
+    pub id: String,
+    /// The size, in bytes.
+    pub size: u64,
+    /// The `Content-Type` it is served with, derived from its extension.
+    pub content_type: String,
+    /// The ETag; it changes when the content changes.
+    pub etag: String,
+    /// When the object was written. Changing its visibility, expiry or
+    /// headers rewrites it and resets this date.
+    pub created_at: Timestamp,
+    /// When the object will be deleted; `None` when it does not expire.
+    #[serde(default)]
+    pub expires_at: Option<Timestamp>,
+    /// Whether the object is private.
+    pub private: bool,
+    /// The public URL, or `None` for a private object.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The `Cache-Control` header, or `None` when the CDN default applies.
+    #[serde(default)]
+    pub cache_control: Option<String>,
+    /// The `Content-Disposition` header, if any.
+    #[serde(default)]
+    pub content_disposition: Option<String>,
+    /// The file name as uploaded.
+    #[serde(default)]
+    pub original_name: Option<String>,
+    /// The object's metadata.
+    #[serde(default)]
+    pub metadata: BTreeMap<String, String>,
+}
+
+/// The changes to make to objects with
+/// [`BlobResource::update`](crate::resources::BlobResource::update). Only
+/// what is set is sent.
+///
+/// Changing the visibility or the expiry **changes the object's id** (and
+/// its public URL); read the new one from the result.
+///
+/// ```
+/// use squarecloud::types::{BlobExpiry, BlobUpdate};
+///
+/// let update = BlobUpdate::new()
+///     .expiry(BlobExpiry::Days(7))
+///     .remove_metadata("draft");
+/// ```
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct BlobUpdate {
+    pub(crate) private: Option<bool>,
+    /// `Some(None)` removes the expiry.
+    pub(crate) expiry: Option<Option<BlobExpiry>>,
+    /// `Some(None)` restores the default cache.
+    pub(crate) cache_control: Option<Option<String>>,
+    /// `Some(None)` removes the header.
+    pub(crate) disposition: Option<Option<BlobDisposition>>,
+    /// `Some(None)` removes every key; a `None` value removes one key.
+    pub(crate) metadata: Option<Option<BTreeMap<String, Option<String>>>>,
+}
+
+impl BlobUpdate {
+    /// An update that changes nothing yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `true` makes the object private; `false` publishes it.
+    #[must_use]
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = Some(private);
+        self
+    }
+
+    /// A new expiry, counted from now.
+    #[must_use]
+    pub fn expiry(mut self, expiry: BlobExpiry) -> Self {
+        self.expiry = Some(Some(expiry));
+        self
+    }
+
+    /// Keeps the object forever.
+    #[must_use]
+    pub fn no_expiry(mut self) -> Self {
+        self.expiry = Some(None);
+        self
+    }
+
+    /// Sets the cache, as in [`BlobUploadOptions::cache_control`].
+    #[must_use]
+    pub fn cache_control(mut self, value: impl Into<String>) -> Self {
+        self.cache_control = Some(Some(value.into()));
+        self
+    }
+
+    /// Goes back to the default cache, `public, max-age=31536000`.
+    #[must_use]
+    pub fn default_cache(mut self) -> Self {
+        self.cache_control = Some(None);
+        self
+    }
+
+    /// Sets the disposition.
+    #[must_use]
+    pub fn disposition(mut self, disposition: BlobDisposition) -> Self {
+        self.disposition = Some(Some(disposition));
+        self
+    }
+
+    /// Removes the `Content-Disposition` header.
+    #[must_use]
+    pub fn no_disposition(mut self) -> Self {
+        self.disposition = Some(None);
+        self
+    }
+
+    /// Sets or changes one metadata key. Pro and Enterprise only.
+    #[must_use]
+    pub fn metadata(
+        self,
+        key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.metadata_entry(key.into(), Some(value.into()))
+    }
+
+    /// Removes one metadata key.
+    #[must_use]
+    pub fn remove_metadata(self, key: impl Into<String>) -> Self {
+        self.metadata_entry(key.into(), None)
+    }
+
+    /// Removes every metadata key. Later calls to
+    /// [`metadata`](Self::metadata) start a new set of changes instead.
+    #[must_use]
+    pub fn clear_metadata(mut self) -> Self {
+        self.metadata = Some(None);
+        self
+    }
+
+    fn metadata_entry(mut self, key: String, value: Option<String>) -> Self {
+        if let Some(Some(entries)) = &mut self.metadata {
+            entries.insert(key, value);
+        } else {
+            self.metadata = Some(Some(BTreeMap::from([(key, value)])));
+        }
+        self
+    }
+}
+
+/// The result for one object of
+/// [`BlobResource::update`](crate::resources::BlobResource::update).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobUpdateResult {
+    /// The id as sent.
+    pub object: String,
+    /// Whether every change was applied.
+    pub ok: bool,
+    /// Why the object failed, when `ok` is `false`.
+    #[serde(default)]
+    pub code: Option<BlobErrorCode>,
+    /// Whether the id changed.
+    #[serde(default)]
+    pub changed: bool,
+    /// The current id of the object. Store it. `None` when `ok` is `false`.
+    #[serde(default)]
+    pub id: Option<String>,
+    /// Whether the object is private. `None` when `ok` is `false`.
+    #[serde(default)]
+    pub private: Option<bool>,
+    /// The public URL; `None` for a private object or when `ok` is
+    /// `false`.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// The size, in bytes. `None` when `ok` is `false`.
+    #[serde(default)]
+    pub size: Option<u64>,
+    /// When the object will be deleted; `None` when it does not expire or
+    /// `ok` is `false`.
+    #[serde(default)]
+    pub expires_at: Option<Timestamp>,
+}
+
+/// Where a copy goes, for
+/// [`BlobResource::copy`](crate::resources::BlobResource::copy). The copy
+/// keeps the source's extension, content type, cache, disposition and
+/// metadata.
+///
+/// ```
+/// use squarecloud::types::BlobCopy;
+///
+/// // Rename `IMG_2041` to `posts/launch/cover`, removing the source.
+/// let copy = BlobCopy::to("cover").prefix("posts/launch").move_source();
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct BlobCopy {
+    pub(crate) name: String,
+    pub(crate) prefix: Option<String>,
+    pub(crate) private: Option<bool>,
+    /// `Some(None)` removes the expiry.
+    pub(crate) expiry: Option<Option<BlobExpiry>>,
+    pub(crate) security_hash: Option<bool>,
+    pub(crate) move_source: bool,
+    pub(crate) overwrite: bool,
+}
+
+impl BlobCopy {
+    /// A copy named `name` (without extension), at the root unless
+    /// [`prefix`](Self::prefix) says otherwise.
+    pub fn to(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            prefix: None,
+            private: None,
+            expiry: None,
+            security_hash: None,
+            move_source: false,
+            overwrite: false,
+        }
+    }
+
+    /// The copy's prefix.
+    #[must_use]
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    /// The copy's visibility; the source's by default.
+    #[must_use]
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = Some(private);
+        self
+    }
+
+    /// A new expiry for the copy, counted from now. Without it the copy
+    /// keeps the source's expiry date.
+    #[must_use]
+    pub fn expiry(mut self, expiry: BlobExpiry) -> Self {
+        self.expiry = Some(Some(expiry));
+        self
+    }
+
+    /// The copy does not expire.
+    #[must_use]
+    pub fn no_expiry(mut self) -> Self {
+        self.expiry = Some(None);
+        self
+    }
+
+    /// Adds a random suffix to the new name. Private copies always get it.
+    #[must_use]
+    pub fn security_hash(mut self, on: bool) -> Self {
+        self.security_hash = Some(on);
+        self
+    }
+
+    /// Removes the source once the copy succeeds: a move or a rename.
+    #[must_use]
+    pub fn move_source(mut self) -> Self {
+        self.move_source = true;
+        self
+    }
+
+    /// Replaces an object already at the destination instead of failing
+    /// with [`BlobErrorCode::ObjectAlreadyExists`].
+    #[must_use]
+    pub fn overwrite(mut self) -> Self {
+        self.overwrite = true;
+        self
+    }
+}
+
+/// The object a copy created, from
+/// [`BlobResource::copy`](crate::resources::BlobResource::copy).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobCopied {
+    /// The id of the new object.
+    pub id: String,
+    /// Whether the new object is private.
+    pub private: bool,
+    /// The public URL of the new object, or `None` when private.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// When the new object will be deleted, if it expires.
+    #[serde(default)]
+    pub expires_at: Option<Timestamp>,
+    /// The size, in bytes.
+    pub size: u64,
+    /// The id of the source.
+    pub source: String,
+    /// Whether the source was removed.
+    pub moved: bool,
+    /// Whether an object at the destination was replaced.
+    pub replaced: bool,
+}
+
+/// Options for
+/// [`BlobResource::download_url`](crate::resources::BlobResource::download_url).
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct BlobDownloadOptions {
+    pub(crate) expires_in: Option<u32>,
+    pub(crate) disposition: Option<BlobDisposition>,
+    pub(crate) filename: Option<String>,
+}
+
+impl BlobDownloadOptions {
+    /// The API defaults: a one-hour temporary link for a private object,
+    /// the public URL for a public one.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How long a temporary link lasts, from 60 to 86400 seconds.
+    #[must_use]
+    pub fn expires_in(mut self, seconds: u32) -> Self {
+        self.expires_in = Some(seconds);
+        self
+    }
+
+    /// Open or download. Always produces a temporary link, even for a
+    /// public object.
+    #[must_use]
+    pub fn disposition(mut self, disposition: BlobDisposition) -> Self {
+        self.disposition = Some(disposition);
+        self
+    }
+
+    /// The name the browser saves the file as; implies
+    /// [`BlobDisposition::Attachment`] unless set otherwise. Always produces
+    /// a temporary link.
+    #[must_use]
+    pub fn filename(mut self, name: impl Into<String>) -> Self {
+        self.filename = Some(name.into());
+        self
+    }
+}
+
+/// A link to read an object, from
+/// [`BlobResource::download_url`](crate::resources::BlobResource::download_url).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobDownloadLink {
+    /// A temporary link on `files.squarecloud.dev`, or the public URL.
+    pub url: String,
+    /// When the temporary link expires; `None` for a public URL.
+    #[serde(default)]
+    pub expires_at: Option<Timestamp>,
+    /// Whether the object is private.
+    pub private: bool,
+    /// The size, in bytes.
+    pub size: u64,
+    /// The `Content-Type` the object is served with.
+    pub content_type: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{BlobDisposition, BlobUpdate};
+
+    #[test]
+    fn disposition_query_values_match_serde() {
+        for disposition in
+            [BlobDisposition::Inline, BlobDisposition::Attachment]
+        {
+            assert_eq!(
+                serde_json::to_value(disposition).unwrap(),
+                disposition.as_str()
+            );
+        }
+    }
+
+    #[test]
+    fn metadata_after_clear_starts_a_new_set_of_changes() {
+        let update = BlobUpdate::new()
+            .clear_metadata()
+            .metadata("a", "1")
+            .remove_metadata("b");
+        let expected = BTreeMap::from([
+            ("a".to_owned(), Some("1".to_owned())),
+            ("b".to_owned(), None),
+        ]);
+        assert_eq!(update.metadata, Some(Some(expected)));
+    }
 }

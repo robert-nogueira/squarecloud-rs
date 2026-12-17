@@ -1,6 +1,15 @@
 use serde_json::json;
-use squarecloud::{errors::BlobErrorCode, types::UploadOptions};
-use wiremock::matchers::{body_string_contains, method, path, query_param};
+use squarecloud::{
+    ApiError, ServiceErrorCode,
+    errors::BlobErrorCode,
+    types::{
+        BlobCopy, BlobDisposition, BlobDownloadOptions, BlobExpiry,
+        BlobListOptions, BlobUpdate, BlobUploadOptions,
+    },
+};
+use wiremock::matchers::{
+    body_json, body_string_contains, method, path, query_param,
+};
 use wiremock::{Mock, ResponseTemplate};
 
 #[tokio::test]
@@ -27,11 +36,11 @@ async fn blob_upload_returns_object() {
 
     let result = client
         .blob()
-        .upload(
+        .upload_with(
             "avatar",
             "avatar.png",
             vec![0u8; 4096],
-            UploadOptions::default(),
+            BlobUploadOptions::new(),
         )
         .await
         .expect("upload() should succeed with mocked 200");
@@ -72,11 +81,11 @@ async fn blob_upload_private_object_has_no_url() {
 
     let result = client
         .blob()
-        .upload(
+        .upload_with(
             "draft",
             "draft.png",
             vec![0u8; 4096],
-            UploadOptions::default(),
+            BlobUploadOptions::new(),
         )
         .await
         .expect("upload() should accept a null url");
@@ -279,20 +288,22 @@ async fn blob_upload_sends_the_file_name_with_its_extension() {
 
     let object = client
         .blob()
-        .upload(
+        .upload_with(
             "reads",
             "reads.fastq.gz",
             vec![0u8; 512],
-            UploadOptions::default(),
+            BlobUploadOptions::new(),
         )
         .await
         .expect("upload() should send the file name");
     assert_eq!(object.id, "pub/123/reads.fastq.gz");
 }
 
+// The deprecated upload() still maps UploadOptions onto the query.
 #[tokio::test]
+#[allow(deprecated)]
 async fn blob_upload_sends_expiry_in_the_query() {
-    use squarecloud::types::BlobExpiry;
+    use squarecloud::types::{BlobExpiry, UploadOptions};
 
     let (client, server) = crate::mock_client().await;
     Mock::given(method("POST"))
@@ -328,4 +339,445 @@ async fn blob_upload_sends_expiry_in_the_query() {
         .await
         .expect("upload() should send the expiry");
     assert!(object.expires_at.is_some());
+}
+
+fn uploaded(id: &str) -> serde_json::Value {
+    json!({
+        "status": "success",
+        "response": {
+            "id": id, "name": "a", "size": 512, "private": true, "url": null,
+            "sha256": "5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+            "replaced": false
+        }
+    })
+}
+
+#[tokio::test]
+async fn blob_upload_with_sends_every_option() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/objects"))
+        .and(query_param("name", "invoice"))
+        .and(query_param("prefix", "invoices/2026"))
+        .and(query_param("private", "true"))
+        .and(query_param("expire", "30d"))
+        .and(query_param("security_hash", "true"))
+        .and(query_param("overwrite", "false"))
+        .and(query_param("disposition", "attachment"))
+        .and(query_param("auto_download", "true"))
+        .and(query_param("cache_control", "max-age=86400"))
+        .and(query_param(
+            "metadata",
+            r#"{"customer":"42","plan":"pro x"}"#,
+        ))
+        .and(query_param("checksum_sha256", "ab12"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(uploaded("prv/1/invoices/2026/invoice_x.pdf")),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let options = BlobUploadOptions::new()
+        .prefix("invoices/2026")
+        .private(true)
+        .expiry(BlobExpiry::Days(30))
+        .security_hash(true)
+        .overwrite(false)
+        .disposition(BlobDisposition::Attachment)
+        .auto_download(true)
+        .cache_control("max-age=86400")
+        .metadata("plan", "pro x")
+        .metadata("customer", "42")
+        .checksum_sha256("ab12");
+    let object = client
+        .blob()
+        .upload_with("invoice", "invoice.pdf", vec![0u8; 512], options)
+        .await
+        .expect("upload_with() should send every option");
+    assert!(object.private);
+}
+
+#[tokio::test]
+async fn blob_list_with_sends_filters_and_reads_folders() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/objects"))
+        .and(query_param("prefix", "images/"))
+        .and(query_param("delimiter", "/"))
+        .and(query_param("private", "false"))
+        .and(query_param("limit", "100"))
+        .and(query_param("cursor", "next+page"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "objects": [], "folders": ["images/icons/"] }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let page = client
+        .blob()
+        .list_with(
+            BlobListOptions::new()
+                .prefix("images/")
+                .folders()
+                .private(false)
+                .limit(100)
+                .cursor("next+page"),
+        )
+        .await
+        .expect("list_with() should send every filter");
+    assert_eq!(page.folders, ["images/icons/"]);
+    assert!(page.continuation_token.is_none());
+}
+
+#[tokio::test]
+async fn blob_delete_many_reads_the_batch_result() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects"))
+        .and(body_json(json!({ "objects": ["pub/1/a.png", "pub/1/b.png", "pub/1/c.png"] })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "deleted": ["pub/1/a.png"],
+                "not_found": ["pub/1/b.png"],
+                "failed": [{ "id": "pub/1/c.png", "code": "OBJECT_BUSY" }]
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let result = client
+        .blob()
+        .delete_many(&["pub/1/a.png", "pub/1/b.png", "pub/1/c.png"])
+        .await
+        .expect("delete_many() should decode the batch");
+    assert_eq!(result.deleted, ["pub/1/a.png"]);
+    assert_eq!(result.not_found, ["pub/1/b.png"]);
+    assert_eq!(result.failed[0].id, "pub/1/c.png");
+    assert_eq!(result.failed[0].code, BlobErrorCode::ObjectBusy);
+    assert!(result.failed[0].code.is_retryable());
+}
+
+#[tokio::test]
+async fn blob_delete_many_with_one_id_fills_the_result() {
+    let (client, server) = crate::mock_client().await;
+    // A repeated id is sent once and gets the single-id answer.
+    Mock::given(method("DELETE"))
+        .and(path("/objects"))
+        .and(body_json(json!({ "objects": ["pub/1/gone.png"] })))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "OBJECT_NOT_FOUND"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects"))
+        .and(body_json(json!({ "objects": ["pub/1/a.png"] })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects"))
+        .and(body_json(json!({ "objects": ["bad"] })))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({
+            "status": "error", "code": "INVALID_OBJECT"
+        })))
+        .mount(&server)
+        .await;
+
+    let blob = client.blob();
+    let deleted = blob.delete_many(&["pub/1/a.png"]).await.expect("deleted");
+    assert_eq!(deleted.deleted, ["pub/1/a.png"]);
+    assert!(deleted.not_found.is_empty());
+    let missing = blob
+        .delete_many(&["pub/1/gone.png", "pub/1/gone.png"])
+        .await
+        .expect("missing");
+    assert_eq!(missing.not_found, ["pub/1/gone.png"]);
+    assert!(missing.deleted.is_empty());
+    // Any other error still fails the call.
+    match blob.delete_many(&["bad"]).await {
+        Err(ApiError::Service {
+            code: BlobErrorCode::InvalidObject,
+        }) => {}
+        other => panic!("expected InvalidObject, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_info_reads_headers_and_metadata() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/objects/info"))
+        .and(query_param("object", "pub/1/images/logo.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "pub/1/images/logo.png", "size": 416230,
+                "content_type": "image/png", "etag": "\"9bb5\"",
+                "created_at": "2026-09-25T12:00:00.000Z", "expires_at": null,
+                "private": false, "url": "https://blob.squarecloud.dev/pub/1/images/logo.png",
+                "cache_control": "public, max-age=31536000, immutable",
+                "content_disposition": null, "original_name": "logo.png",
+                "metadata": { "campaign": "spring" }
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let info = client
+        .blob()
+        .info("pub/1/images/logo.png")
+        .await
+        .expect("info() should decode");
+    assert_eq!(info.content_type, "image/png");
+    assert_eq!(info.expires_at, None);
+    assert_eq!(info.content_disposition, None);
+    assert_eq!(info.original_name.as_deref(), Some("logo.png"));
+    assert_eq!(info.metadata["campaign"], "spring");
+}
+
+#[tokio::test]
+async fn blob_update_one_object_sends_object_and_the_changes() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects"))
+        .and(body_json(json!({
+            "object": "pub/1/q3.pdf",
+            "private": true,
+            "expire": "7d",
+            "cache_control": "max-age=3600",
+            "disposition": "inline",
+            "metadata": { "campaign": "spring", "draft": null }
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "results": [{
+                "object": "pub/1/q3.pdf", "ok": true, "changed": true,
+                "id": "prv/1/q3.pdf", "private": true, "url": null,
+                "size": 88412, "expires_at": "2026-12-24T00:00:00Z"
+            }]}
+        })))
+        .mount(&server)
+        .await;
+
+    let update = BlobUpdate::new()
+        .private(true)
+        .expiry(BlobExpiry::Days(7))
+        .cache_control("max-age=3600")
+        .disposition(BlobDisposition::Inline)
+        .metadata("campaign", "spring")
+        .remove_metadata("draft");
+    let results = client
+        .blob()
+        .update(&["pub/1/q3.pdf"], update)
+        .await
+        .expect("update() should send the changes");
+    assert!(results[0].ok && results[0].changed);
+    assert_eq!(results[0].id.as_deref(), Some("prv/1/q3.pdf"));
+}
+
+#[tokio::test]
+async fn blob_update_many_sends_nulls_and_reads_failures() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects"))
+        .and(body_json(json!({
+            "objects": ["pub/1/a.png", "pub/1/b.png"],
+            "expire": null,
+            "cache_control": null,
+            "disposition": null,
+            "metadata": null
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "results": [
+                { "object": "pub/1/a.png", "ok": true, "changed": false,
+                  "id": "pub/1/a.png", "private": false,
+                  "url": "https://blob.squarecloud.dev/pub/1/a.png",
+                  "size": 1, "expires_at": null },
+                { "object": "pub/1/b.png", "ok": false, "code": "OBJECT_NOT_FOUND" }
+            ]}
+        })))
+        .mount(&server)
+        .await;
+
+    let update = BlobUpdate::new()
+        .no_expiry()
+        .default_cache()
+        .no_disposition()
+        .clear_metadata();
+    let results = client
+        .blob()
+        .update(&["pub/1/a.png", "pub/1/b.png"], update)
+        .await
+        .expect("update() should send the nulls");
+    assert!(results[0].ok);
+    assert!(!results[1].ok);
+    assert_eq!(results[1].code, Some(BlobErrorCode::ObjectNotFound));
+    assert_eq!(results[1].id, None);
+}
+
+#[tokio::test]
+async fn blob_copy_sends_the_destination() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/objects/copy"))
+        .and(body_json(json!({
+            "source": "pub/1/uploads/IMG_2041.png",
+            "destination": {
+                "name": "cover", "prefix": "posts/launch", "private": false,
+                "expire": null, "security_hash": false
+            },
+            "move": true,
+            "overwrite": true
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "pub/1/posts/launch/cover.png", "private": false,
+                "url": "https://blob.squarecloud.dev/pub/1/posts/launch/cover.png",
+                "size": 416230, "source": "pub/1/uploads/IMG_2041.png",
+                "moved": true, "replaced": false
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let copy = BlobCopy::to("cover")
+        .prefix("posts/launch")
+        .private(false)
+        .no_expiry()
+        .security_hash(false)
+        .move_source()
+        .overwrite();
+    let copied = client
+        .blob()
+        .copy("pub/1/uploads/IMG_2041.png", copy)
+        .await
+        .expect("copy() should send the destination");
+    assert!(copied.moved);
+    assert_eq!(copied.expires_at, None);
+}
+
+#[tokio::test]
+async fn blob_copy_sends_only_the_name_by_default() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/objects/copy"))
+        .and(body_json(json!({
+            "source": "pub/1/a.png",
+            "destination": { "name": "b", "expire": "6h" }
+        })))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "status": "error", "code": "OBJECT_ALREADY_EXISTS"
+        })))
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .copy(
+            "pub/1/a.png",
+            BlobCopy::to("b").expiry(BlobExpiry::Hours(6)),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::ObjectAlreadyExists,
+        }) => {}
+        other => panic!("expected ObjectAlreadyExists, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_download_url_never_follows_the_redirect() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/objects/download"))
+        .and(query_param("object", "prv/1/invoices/2026-09.pdf"))
+        .and(query_param("redirect", "false"))
+        .and(query_param("expires", "600"))
+        .and(query_param("disposition", "attachment"))
+        .and(query_param("filename", "Invoice September.pdf"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "url": "https://files.squarecloud.dev/d/Rb7n",
+                "expires_at": "2026-09-25T12:10:00.000Z",
+                "private": true, "size": 88412,
+                "content_type": "application/pdf"
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let link = client
+        .blob()
+        .download_url(
+            "prv/1/invoices/2026-09.pdf",
+            BlobDownloadOptions::new()
+                .expires_in(600)
+                .disposition(BlobDisposition::Attachment)
+                .filename("Invoice September.pdf"),
+        )
+        .await
+        .expect("download_url() should ask for JSON");
+    assert!(link.url.starts_with("https://files.squarecloud.dev/d/"));
+    assert!(link.expires_at.is_some());
+}
+
+#[tokio::test]
+async fn blob_stats_reads_overage_daily_and_downloads() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/account/stats"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "usage": { "objects": 1284, "storage": 4500000000u64 },
+                "plan": { "included": 2000000000u64,
+                          "legacy": { "included": 5000000000u64, "until": null } },
+                "overage": { "enabled": true, "cap": 10000000000u64,
+                             "suspended": false, "limit": 12000000000u64, "max_gb": null },
+                "billing": {
+                    "extraStorage": 2500000000u64, "billable": 2435483871u64,
+                    "storagePrice": 0.6, "objectsPrice": 0, "totalEstimate": 0.6,
+                    "pricePerGB": 0.2, "tierGB": 1000, "tierPricePerGB": 0.15,
+                    "minimum": 10
+                },
+                "month": { "days": 2, "average_storage": 3833333333u64, "daily": [
+                    { "day": "2026-12-01", "storage": 3000000000u64, "billable": 1000000000u64 },
+                    { "day": "2026-12-02", "storage": 4000000000u64, "billable": 2000000000u64 }
+                ]},
+                "downloads": { "bytes": 1250000000u64, "count": 312,
+                               "limit_bytes": 13500000000u64, "limit_count": 50000,
+                               "resets_at": "2026-12-03T00:00:00.000Z" }
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let stats = client.blob().stats().await.expect("stats() should decode");
+    let legacy = stats.plan.legacy.expect("legacy quota in the fixture");
+    assert_eq!((legacy.included, legacy.until), (5_000_000_000, None));
+    let overage = stats.overage.expect("overage in the fixture");
+    assert!(overage.enabled && !overage.suspended);
+    assert_eq!(overage.max_gb, None);
+    assert_eq!(stats.billing.price_per_gb, Some(0.2));
+    assert_eq!(stats.billing.tier_gb, Some(1000.0));
+    assert_eq!(stats.billing.tier_price_per_gb, Some(0.15));
+    assert_eq!(stats.billing.minimum, Some(10.0));
+    assert_eq!(stats.billing.billable, Some(2_435_483_871));
+    let month = stats.month.expect("month in the fixture");
+    assert_eq!(month.daily[1].day.to_string(), "2026-12-02");
+    assert_eq!(month.daily[1].billable, 2_000_000_000);
+    let downloads = stats.downloads.expect("downloads in the fixture");
+    assert_eq!((downloads.count, downloads.limit_count), (312, 50_000));
 }
