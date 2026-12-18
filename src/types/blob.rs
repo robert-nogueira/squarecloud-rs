@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -918,11 +918,210 @@ pub struct BlobDownloadLink {
     pub content_type: String,
 }
 
+/// How [`BlobResource::upload_large`](crate::resources::BlobResource::upload_large)
+/// retries a step that failed for a passing reason (rate limit, storage
+/// briefly unavailable, a network error).
+///
+/// The default retries 3 times, waiting 1 second, then 2, then 4.
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use squarecloud::types::BlobRetry;
+///
+/// // 5 retries, 500 ms apart.
+/// let retry = BlobRetry::new()
+///     .retries(5)
+///     .delay(Duration::from_millis(500))
+///     .multiplier(1);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BlobRetry {
+    pub(crate) retries: u32,
+    pub(crate) delay: Duration,
+    pub(crate) multiplier: u32,
+}
+
+impl Default for BlobRetry {
+    fn default() -> Self {
+        Self {
+            retries: 3,
+            delay: Duration::from_secs(1),
+            multiplier: 2,
+        }
+    }
+}
+
+impl BlobRetry {
+    /// The default: 3 retries, waiting 1, 2 and 4 seconds.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Never retries: the first failure ends the step.
+    pub fn none() -> Self {
+        Self::default().retries(0)
+    }
+
+    /// How many times a step is retried after its first attempt.
+    #[must_use]
+    pub fn retries(mut self, retries: u32) -> Self {
+        self.retries = retries;
+        self
+    }
+
+    /// The wait before the first retry.
+    #[must_use]
+    pub fn delay(mut self, delay: Duration) -> Self {
+        self.delay = delay;
+        self
+    }
+
+    /// What each wait is multiplied by for the next retry; `1` keeps it
+    /// fixed.
+    #[must_use]
+    pub fn multiplier(mut self, multiplier: u32) -> Self {
+        self.multiplier = multiplier;
+        self
+    }
+
+    /// The wait before retry number `retry` (0 for the first).
+    pub(crate) fn wait(&self, retry: u32) -> Duration {
+        let factor = self.multiplier.checked_pow(retry).unwrap_or(u32::MAX);
+        self.delay.saturating_mul(factor)
+    }
+}
+
+/// A chunked upload just opened, from
+/// [`BlobResource::start_chunked`](crate::resources::BlobResource::start_chunked).
+///
+/// The [`upload`](Self::upload) token is the whole state of the upload:
+/// keep it to send the parts, complete or abort. Uploads idle for 24 hours
+/// are aborted automatically.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobChunkedUpload {
+    /// The opaque upload token.
+    pub upload: String,
+    /// The id the object will have once completed.
+    pub id: String,
+    /// Whether the object will be private.
+    pub private: bool,
+    /// The public URL the object will have, or `None` when private.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// When the object will be deleted, if it expires.
+    #[serde(default)]
+    pub expires_at: Option<Timestamp>,
+    /// The name sent in the request.
+    pub name: String,
+    /// The prefix, when one was sent.
+    #[serde(default)]
+    pub prefix: Option<String>,
+    /// The limits of this upload. Read them rather than hardcoding them.
+    pub chunk: BlobChunkLimits,
+}
+
+/// The limits of a chunked upload, in [`BlobChunkedUpload::chunk`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobChunkLimits {
+    /// The smallest part, in bytes; the last part may be smaller.
+    pub min_size: u64,
+    /// The largest part, in bytes.
+    pub max_size: u64,
+    /// The most parts an object can have.
+    pub max_parts: u32,
+    /// The largest object, in bytes.
+    pub max_object_size: u64,
+}
+
+/// A part of a chunked upload that the API stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobChunkPart {
+    /// The part number.
+    pub part: u32,
+    /// The size of the part, in bytes.
+    pub size: u64,
+    /// The part's ETag. Informational: completing reads the part list on
+    /// the server.
+    pub etag: String,
+}
+
+/// The parts of an open chunked upload already stored, from
+/// [`BlobResource::chunked_status`](crate::resources::BlobResource::chunked_status).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobChunkedStatus {
+    /// The id the object will have once completed.
+    pub id: String,
+    /// The stored parts.
+    pub parts: Vec<BlobChunkPart>,
+    /// The lowest part number not stored yet.
+    pub next_part: u32,
+    /// The bytes stored so far.
+    pub size_so_far: u64,
+}
+
+/// The object a chunked upload created, from
+/// [`BlobResource::complete_chunked`](crate::resources::BlobResource::complete_chunked)
+/// and
+/// [`BlobResource::upload_large`](crate::resources::BlobResource::upload_large).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobCompletedUpload {
+    /// The id of the stored object.
+    pub id: String,
+    /// Whether the object is private.
+    pub private: bool,
+    /// The public URL, or `None` for a private object.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// When the object will be deleted, if it expires.
+    #[serde(default)]
+    pub expires_at: Option<Timestamp>,
+    /// The size of the object, in bytes.
+    pub size: u64,
+    /// How many parts were assembled.
+    pub parts: u32,
+}
+
+/// A chunked upload started and not yet completed or aborted, from
+/// [`BlobResource::open_uploads`](crate::resources::BlobResource::open_uploads).
+/// Uploads started through the S3 gateway are included.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobOpenUpload {
+    /// The id the object will have once completed.
+    pub id: String,
+    /// When the upload was opened.
+    pub initiated: Timestamp,
+    /// The token to resume or abort it.
+    pub upload: String,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{BlobDisposition, BlobUpdate};
+    use std::time::Duration;
+
+    use super::{BlobDisposition, BlobRetry, BlobUpdate};
+
+    #[test]
+    fn retry_waits_grow_by_the_multiplier() {
+        let retry = BlobRetry::new();
+        let waits: Vec<u64> =
+            (0..3).map(|n| retry.wait(n).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 4]);
+        let fixed = retry.delay(Duration::from_millis(500)).multiplier(1);
+        assert_eq!(fixed.wait(7), Duration::from_millis(500));
+        // Huge exponents saturate instead of overflowing.
+        assert_eq!(retry.wait(200), Duration::from_secs(u64::from(u32::MAX)));
+        assert_eq!(BlobRetry::none().retries, 0);
+    }
 
     #[test]
     fn disposition_query_values_match_serde() {

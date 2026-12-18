@@ -4,11 +4,12 @@ use squarecloud::{
     errors::BlobErrorCode,
     types::{
         BlobCopy, BlobDisposition, BlobDownloadOptions, BlobExpiry,
-        BlobListOptions, BlobUpdate, BlobUploadOptions,
+        BlobListOptions, BlobRetry, BlobUpdate, BlobUploadOptions,
     },
 };
 use wiremock::matchers::{
-    body_json, body_string_contains, method, path, query_param,
+    body_bytes, body_json, body_string_contains, header, method, path,
+    query_param,
 };
 use wiremock::{Mock, ResponseTemplate};
 
@@ -780,4 +781,950 @@ async fn blob_stats_reads_overage_daily_and_downloads() {
     assert_eq!(month.daily[1].billable, 2_000_000_000);
     let downloads = stats.downloads.expect("downloads in the fixture");
     assert_eq!((downloads.count, downloads.limit_count), (312, 50_000));
+}
+
+/// 600 bytes, sent in parts of 256, 256 and 88 bytes.
+fn data() -> Vec<u8> {
+    (0..600u32).map(|i| (i % 251) as u8).collect()
+}
+
+/// The default retries, without the waits.
+fn quick_retry() -> BlobRetry {
+    BlobRetry::new().delay(std::time::Duration::ZERO)
+}
+
+/// Mounts the init reply (with `max_size`-byte parts and `max_object`
+/// bytes at most) and accepts every part.
+async fn mount_started_and_parts(
+    server: &wiremock::MockServer,
+    max_size: u64,
+    max_object: u64,
+) {
+    let mut started = chunked_started(max_size);
+    started["response"]["chunk"]["max_object_size"] = max_object.into();
+    Mock::given(method("POST"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(started))
+        .mount(server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .respond_with(part_stored(1, max_size))
+        .mount(server)
+        .await;
+}
+
+fn completed(parts: u32) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "status": "success",
+        "response": { "id": "prv/1/x.bin", "private": true, "url": null,
+                      "size": 10, "parts": parts }
+    }))
+}
+
+/// The init reply, with tiny part limits so a test can send several parts.
+fn chunked_started(max_size: u64) -> serde_json::Value {
+    json!({
+        "status": "success",
+        "response": {
+            "upload": "Zk3p.q2Ws", "id": "prv/1/genomics/dataset_x.fastq.gz",
+            "private": true, "url": null, "name": "dataset", "prefix": "genomics",
+            "chunk": { "min_size": 1, "max_size": max_size, "max_parts": 2048,
+                       "max_object_size": 10737418240u64 }
+        }
+    })
+}
+
+fn part_stored(part: u32, size: u64) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "status": "success",
+        "response": { "part": part, "size": size, "etag": "\"9bb5\"" }
+    }))
+}
+
+#[tokio::test]
+async fn blob_start_chunked_sends_the_file_name_and_options() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/objects/chunked"))
+        .and(query_param("name", "dataset"))
+        .and(query_param("filename", "reads.fastq.gz"))
+        .and(query_param("prefix", "genomics"))
+        .and(query_param("private", "true"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(chunked_started(33554432)),
+        )
+        .mount(&server)
+        .await;
+
+    let started = client
+        .blob()
+        .start_chunked(
+            "dataset",
+            "./data/reads.fastq.gz",
+            BlobUploadOptions::new().prefix("genomics").private(true),
+        )
+        .await
+        .expect("start_chunked() should decode the token and limits");
+    assert_eq!(started.upload, "Zk3p.q2Ws");
+    assert_eq!(started.chunk.max_parts, 2048);
+    assert_eq!(started.url, None);
+}
+
+#[tokio::test]
+async fn blob_chunked_routes_send_the_token() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .and(query_param("upload", "Zk3p.q2Ws"))
+        .and(query_param("part", "2"))
+        .and(header("content-type", "application/octet-stream"))
+        .and(body_bytes(b"raw part".to_vec()))
+        .respond_with(part_stored(2, 8))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/objects/chunked"))
+        .and(query_param("upload", "Zk3p.q2Ws"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "prv/1/x.bin",
+                "parts": [{ "part": 2, "size": 8, "etag": "\"9bb5\"" }],
+                "next_part": 1, "size_so_far": 8
+            }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .and(body_json(json!({ "upload": "Zk3p.q2Ws" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "id": "prv/1/x.bin", "private": true, "url": null,
+                          "size": 2147483648u64, "parts": 128 }
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .and(body_json(json!({ "upload": "Zk3p.q2Ws" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/objects/chunked/open"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "uploads": [{
+                "id": "prv/1/x.bin", "initiated": "2026-09-25T12:00:00.000Z",
+                "upload": "Zk3p.q2Ws"
+            }]}
+        })))
+        .mount(&server)
+        .await;
+
+    let blob = client.blob();
+    let part = blob
+        .upload_part("Zk3p.q2Ws", 2, b"raw part".as_slice())
+        .await
+        .expect("upload_part() should send raw bytes");
+    assert_eq!((part.part, part.size), (2, 8));
+    let status = blob.chunked_status("Zk3p.q2Ws").await.expect("status");
+    assert_eq!((status.next_part, status.size_so_far), (1, 8));
+    let done = blob.complete_chunked("Zk3p.q2Ws").await.expect("complete");
+    assert_eq!((done.size, done.parts), (2_147_483_648, 128));
+    assert!(blob.abort_chunked("Zk3p.q2Ws").await.expect("abort"));
+    let open = blob.open_uploads().await.expect("open_uploads");
+    assert_eq!(open[0].upload, "Zk3p.q2Ws");
+}
+
+#[tokio::test]
+async fn blob_upload_large_sends_every_part_then_completes() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/objects/chunked"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(chunked_started(256)),
+        )
+        .mount(&server)
+        .await;
+    // 10 bytes with 4-byte parts: 4 + 4 + 2.
+    for (part, bytes) in [
+        (1, data()[..256].to_vec()),
+        (2, data()[256..512].to_vec()),
+        (3, data()[512..].to_vec()),
+    ] {
+        Mock::given(method("PUT"))
+            .and(path("/objects/chunked"))
+            .and(query_param("part", part.to_string()))
+            .and(body_bytes(bytes.clone()))
+            .respond_with(part_stored(part, bytes.len() as u64))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "id": "prv/1/x.bin", "private": true, "url": null,
+                          "size": 10, "parts": 3 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+        .expect("upload_large() should send 3 parts and complete");
+    assert_eq!(done.parts, 3);
+}
+
+#[tokio::test]
+async fn blob_upload_large_aborts_when_a_part_fails() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/objects/chunked"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(chunked_started(256)),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .and(query_param("part", "1"))
+        .respond_with(part_stored(1, 256))
+        .mount(&server)
+        .await;
+    // Retried 3 times, then the upload is aborted.
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .and(query_param("part", "2"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "status": "error", "code": "UPLOAD_FAILED"
+        })))
+        .expect(4)
+        .mount(&server)
+        .await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    // The abort keeps failing too (retried 3 times); the part's error is
+    // still the one returned.
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .and(body_json(json!({ "upload": "Zk3p.q2Ws" })))
+        .respond_with(ResponseTemplate::new(503).set_body_string("down"))
+        .expect(4)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::UploadFailed,
+        }) => {}
+        other => panic!("expected UploadFailed, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_retries_a_part_that_fails_once() {
+    let (client, server) = crate::mock_client().await;
+    // Mounted first, so it answers the first PUT of part 2 only.
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .and(query_param("part", "2"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "status": "error", "code": "RATE_LIMITED"
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(completed(3))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+        .expect("the part should pass on the retry");
+    assert_eq!(done.parts, 3);
+}
+
+#[tokio::test]
+async fn blob_upload_large_does_not_retry_a_lasting_part_error() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(413).set_body_json(json!({
+            "status": "error", "code": "CHUNK_TOO_LARGE"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::ChunkTooLarge,
+        }) => {}
+        other => panic!("expected ChunkTooLarge, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_keeps_the_upload_open_when_completing_fails() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "status": "error", "code": "STORAGE_QUOTA_EXCEEDED"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::StorageQuotaExceeded,
+        }) => {}
+        other => panic!("expected StorageQuotaExceeded, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_retries_completing_while_storage_is_down() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(503).set_body_json(json!({
+            "status": "error", "code": "PRIVATE_STORAGE_UNAVAILABLE"
+        })))
+        .up_to_n_times(2)
+        .expect(2)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(completed(3))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+        .expect("completing should pass on the third attempt");
+    assert_eq!(done.parts, 3);
+}
+
+#[tokio::test]
+async fn blob_upload_large_reads_back_an_object_whose_reply_was_lost() {
+    let (client, server) = crate::mock_client().await;
+    // A reply that does not decode stands for one lost on the way.
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{trunc"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "UPLOAD_NOT_FOUND"
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/objects/info"))
+        .and(query_param("object", "prv/1/genomics/dataset_x.fastq.gz"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "prv/1/genomics/dataset_x.fastq.gz", "size": 600,
+                "content_type": "application/gzip", "etag": "\"e1\"",
+                "created_at": jiff::Timestamp::now().to_string(), "expires_at": null,
+                "private": true, "url": null, "metadata": {}
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+        .expect("the stored object should be read back");
+    assert_eq!(done.id, "prv/1/genomics/dataset_x.fastq.gz");
+    assert_eq!((done.size, done.parts), (600, 3));
+}
+
+#[tokio::test]
+async fn blob_upload_large_reports_a_lost_reply_while_the_upload_is_open() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{trunc"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // Still open: the completion never reached the server.
+    Mock::given(method("GET"))
+        .and(path("/objects/chunked"))
+        .and(query_param("upload", "Zk3p.q2Ws"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "id": "prv/1/x.bin", "parts": [],
+                          "next_part": 1, "size_so_far": 600 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            BlobRetry::none(),
+        )
+        .await
+    {
+        Err(ApiError::Transport(_)) => {}
+        other => panic!("expected a transport error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_refuses_bytes_over_the_limit_before_sending() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 9).await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .and(body_json(json!({ "upload": "Zk3p.q2Ws" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::FileTooLarge,
+        }) => {}
+        other => panic!("expected FileTooLarge, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_reports_upload_not_found_when_the_object_is_missing()
+ {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("{trunc"))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "UPLOAD_NOT_FOUND"
+        })))
+        .mount(&server)
+        .await;
+    // The upload expired meanwhile: there is no object to read back.
+    Mock::given(method("GET"))
+        .and(path("/objects/info"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "OBJECT_NOT_FOUND"
+        })))
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::UploadNotFound,
+        }) => {}
+        other => panic!("expected UploadNotFound, got {other:?}"),
+    }
+}
+
+/// Mounts the read-back of the stored object, with `size` bytes.
+async fn mount_info(server: &wiremock::MockServer, size: u64) {
+    mount_info_created(server, size, jiff::Timestamp::now()).await;
+}
+
+/// Mounts the read-back of an object of `size` bytes created at `created`.
+async fn mount_info_created(
+    server: &wiremock::MockServer,
+    size: u64,
+    created: jiff::Timestamp,
+) {
+    Mock::given(method("GET"))
+        .and(path("/objects/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "prv/1/genomics/dataset_x.fastq.gz", "size": size,
+                "content_type": "application/gzip", "etag": "\"e1\"",
+                "created_at": created.to_string(), "expires_at": null,
+                "private": true, "url": null, "metadata": {}
+            }
+        })))
+        .mount(server)
+        .await;
+}
+
+/// Mounts a completion that always fails with `status`, and a status check
+/// that finds the upload gone.
+async fn mount_lost_completion(server: &wiremock::MockServer, status: u16) {
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(status).set_body_string("gateway"))
+        .mount(server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/objects/chunked"))
+        .and(query_param("upload", "Zk3p.q2Ws"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "UPLOAD_NOT_FOUND"
+        })))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn blob_upload_large_refuses_small_input_without_opening() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    for bytes in [&[][..], &[0; 511][..]] {
+        match client
+            .blob()
+            .upload_large(
+                "x",
+                "x.bin",
+                bytes,
+                BlobUploadOptions::new(),
+                quick_retry(),
+            )
+            .await
+        {
+            Err(ApiError::Service {
+                code: BlobErrorCode::FileTooSmall,
+            }) => {}
+            other => panic!("expected FileTooSmall, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_retries_a_gateway_error_on_a_part() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .and(query_param("part", "1"))
+        .respond_with(
+            ResponseTemplate::new(502).set_body_string("bad gateway"),
+        )
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(completed(3))
+        .mount(&server)
+        .await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+        .expect("the part should pass after the 502");
+    assert_eq!(done.parts, 3);
+}
+
+#[tokio::test]
+async fn blob_upload_large_retries_the_abort() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(413).set_body_json(json!({
+            "status": "error", "code": "CHUNK_TOO_LARGE"
+        })))
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "status": "error", "code": "RATE_LIMITED"
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let result = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await;
+    assert!(result.is_err());
+}
+
+#[tokio::test]
+async fn blob_upload_large_checks_a_gateway_timeout_on_completion() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    mount_lost_completion(&server, 504).await;
+    mount_info(&server, 600).await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            BlobRetry::none(),
+        )
+        .await
+        .expect("the status check should find the object stored");
+    assert_eq!((done.size, done.parts), (600, 3));
+}
+
+#[tokio::test]
+async fn blob_upload_large_does_not_take_an_older_object_for_this_upload() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    mount_lost_completion(&server, 504).await;
+    // Same id, but not the 600 bytes just sent.
+    mount_info(&server, 42).await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            BlobRetry::none(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::UploadNotFound,
+        }) => {}
+        other => panic!("expected UploadNotFound, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_returns_a_failed_read_back_as_is() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    mount_lost_completion(&server, 504).await;
+    Mock::given(method("GET"))
+        .and(path("/objects/info"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("oops"))
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            BlobRetry::none(),
+        )
+        .await
+    {
+        Err(ApiError::Http { status: 500, .. }) => {}
+        other => panic!("expected the read-back's HTTP 500, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_keeps_the_upload_when_storage_stays_down() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(503).set_body_json(json!({
+            "status": "error", "code": "PRIVATE_STORAGE_UNAVAILABLE"
+        })))
+        .expect(4)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::PrivateStorageUnavailable,
+        }) => {}
+        other => panic!("expected PrivateStorageUnavailable, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_reads_back_after_a_server_error_on_completion() {
+    let (client, server) = crate::mock_client().await;
+    // The 500 came after the object was assembled.
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "status": "error", "code": "UPLOAD_FAILED"
+        })))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    Mock::given(method("PATCH"))
+        .and(path("/objects/chunked"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "UPLOAD_NOT_FOUND"
+        })))
+        .mount(&server)
+        .await;
+    mount_info(&server, 600).await;
+
+    let done = client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            quick_retry(),
+        )
+        .await
+        .expect("the stored object should be read back");
+    assert_eq!(done.size, 600);
+}
+
+#[tokio::test]
+async fn blob_upload_large_does_not_take_an_older_object_of_the_same_size() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    mount_lost_completion(&server, 504).await;
+    let yesterday =
+        jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24);
+    mount_info_created(&server, 600, yesterday).await;
+
+    match client
+        .blob()
+        .upload_large(
+            "x",
+            "x.bin",
+            &data(),
+            BlobUploadOptions::new(),
+            BlobRetry::none(),
+        )
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::UploadNotFound,
+        }) => {}
+        other => panic!("expected UploadNotFound, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_upload_large_retries_the_read_back() {
+    let (client, server) = crate::mock_client().await;
+    mount_started_and_parts(&server, 256, 1_000).await;
+    mount_lost_completion(&server, 504).await;
+    Mock::given(method("GET"))
+        .and(path("/objects/info"))
+        .respond_with(ResponseTemplate::new(429).set_body_json(json!({
+            "status": "error", "code": "RATE_LIMITED"
+        })))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&server)
+        .await;
+    mount_info(&server, 600).await;
+
+    // One retry, which the read-back spends on the rate limit.
+    let retry = BlobRetry::new().retries(1).delay(std::time::Duration::ZERO);
+    let done = client
+        .blob()
+        .upload_large("x", "x.bin", &data(), BlobUploadOptions::new(), retry)
+        .await
+        .expect("the read-back should pass on the retry");
+    assert_eq!(done.size, 600);
 }

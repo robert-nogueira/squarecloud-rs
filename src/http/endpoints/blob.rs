@@ -99,6 +99,49 @@ impl Endpoint {
     pub(crate) fn blob_stats() -> Self {
         Self::builder("/account/stats", Method::GET).build()
     }
+
+    pub(crate) fn blob_chunked_init(
+        name: &str,
+        file_name: &str,
+        opts: &BlobUploadOptions,
+    ) -> Self {
+        let mut b = Self::builder("/objects/chunked", Method::POST)
+            .query("name", name)
+            .query("filename", file_name);
+        for (key, value) in opts.query() {
+            b = b.query(key, &value);
+        }
+        b.build()
+    }
+
+    pub(crate) fn blob_chunked_part(upload: &str, part: u32) -> Self {
+        Self::builder("/objects/chunked", Method::PUT)
+            .query("upload", upload)
+            .query("part", &part.to_string())
+            .build()
+    }
+
+    pub(crate) fn blob_chunked_status(upload: &str) -> Self {
+        Self::builder("/objects/chunked", Method::GET)
+            .query("upload", upload)
+            .build()
+    }
+
+    pub(crate) fn blob_chunked_complete(upload: &str) -> Self {
+        Self::builder("/objects/chunked", Method::PATCH)
+            .json(json!({ "upload": upload }))
+            .build()
+    }
+
+    pub(crate) fn blob_chunked_abort(upload: &str) -> Self {
+        Self::builder("/objects/chunked", Method::DELETE)
+            .json(json!({ "upload": upload }))
+            .build()
+    }
+
+    pub(crate) fn blob_chunked_open() -> Self {
+        Self::builder("/objects/chunked/open", Method::GET).build()
+    }
 }
 
 #[cfg(test)]

@@ -257,6 +257,10 @@ name = "blob_upload"
 path = "examples/blob/upload.rs"
 
 [[example]]
+name = "blob_upload_large"
+path = "examples/blob/upload_large.rs"
+
+[[example]]
 name = "blob_list"
 path = "examples/blob/list.rs"
 

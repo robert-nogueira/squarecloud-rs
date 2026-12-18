@@ -410,7 +410,7 @@ impl BlobResource {
 
 /// The last component of `file_name`, so a path such as
 /// `"./images/logo.png"` is sent as `"logo.png"`.
-fn base_name(file_name: &str) -> &str {
+pub(super) fn base_name(file_name: &str) -> &str {
     std::path::Path::new(file_name)
         .file_name()
         .and_then(|name| name.to_str())
