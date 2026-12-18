@@ -145,7 +145,7 @@ The [`examples/`](examples/) directory contains one file per method, organized b
 | [`deployments/`](examples/deployments/) | current deploy, history, webhook integration, GitHub App link |
 | [`database/`](examples/database/) | full lifecycle: create, status (formatted and raw), metrics (24 hours and 7 days), credentials, snapshots, delete |
 | [`workspaces/`](examples/workspaces/) | create, rename and icon, shared databases, members (invite with a deadline, update group, alerts and deadline), shared apps, status of shared resources, leave, delete |
-| [`blob/`](examples/blob/) | upload (including files of up to 10 GiB in parts), list and folders, delete (one or many), info, make private, rename, download links, account stats |
+| [`blob/`](examples/blob/) | upload (including files of up to 10 GiB in parts), list and folders, delete (one or many), info, make private, rename, download links, account stats, prefix rules, upload tokens, share links, S3 credentials |
 
 ```sh
 cargo run --example me

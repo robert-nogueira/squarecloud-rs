@@ -261,6 +261,22 @@ name = "blob_upload_large"
 path = "examples/blob/upload_large.rs"
 
 [[example]]
+name = "blob_rules"
+path = "examples/blob/rules.rs"
+
+[[example]]
+name = "blob_upload_token"
+path = "examples/blob/upload_token.rs"
+
+[[example]]
+name = "blob_share"
+path = "examples/blob/share.rs"
+
+[[example]]
+name = "blob_s3_credentials"
+path = "examples/blob/s3_credentials.rs"
+
+[[example]]
 name = "blob_list"
 path = "examples/blob/list.rs"
 

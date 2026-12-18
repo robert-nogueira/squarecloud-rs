@@ -1102,6 +1102,477 @@ pub struct BlobOpenUpload {
     pub upload: String,
 }
 
+/// A rule of the account, as [`BlobResource::rules`] returns it.
+///
+/// [`BlobResource::rules`]: crate::resources::BlobResource::rules
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobPrefixRule {
+    /// The prefix the rule applies to, ending in `/`.
+    pub prefix: String,
+    /// Default visibility of new files.
+    #[serde(default)]
+    pub private: Option<bool>,
+    /// Default expiry of new files, such as `"30d"` or `"6h"`.
+    #[serde(default)]
+    pub expire: Option<String>,
+    /// Maximum file size, in bytes.
+    #[serde(default)]
+    pub max_size: Option<u64>,
+    /// Accepted extensions, lowercase and without the dot. Empty when any
+    /// extension is accepted.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// Default cache of new files.
+    #[serde(default)]
+    pub cache_control: Option<String>,
+    /// Days after which files are deleted.
+    #[serde(default)]
+    pub delete_after_days: Option<u16>,
+    /// When the rule was saved.
+    pub created_at: Timestamp,
+    /// When automatic deletion starts to act, 24 hours after `created_at`.
+    /// Only with `delete_after_days`.
+    #[serde(default)]
+    pub active_from: Option<Timestamp>,
+}
+
+/// A rule to save with [`BlobResource::set_rules`]: defaults and limits
+/// for the files under one prefix.
+///
+/// ```
+/// use squarecloud::types::{BlobExpiry, BlobRule};
+///
+/// let invoices = BlobRule::new("invoices").private(true).extensions(["pdf"]);
+/// let tmp = BlobRule::new("tmp").delete_after_days(7);
+/// let drafts = BlobRule::new("drafts").expiry(BlobExpiry::Days(30));
+/// ```
+///
+/// [`BlobResource::set_rules`]: crate::resources::BlobResource::set_rules
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct BlobRule {
+    pub(crate) prefix: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) private: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expire: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) max_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) extensions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cache_control: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) delete_after_days: Option<u16>,
+}
+
+impl BlobRule {
+    /// A rule for `prefix`, same pattern as
+    /// [`BlobUploadOptions::prefix`]. It covers `prefix/...`, not
+    /// `prefix-old/...`.
+    pub fn new(prefix: impl Into<String>) -> Self {
+        Self {
+            prefix: prefix.into(),
+            private: None,
+            expire: None,
+            max_size: None,
+            extensions: None,
+            cache_control: None,
+            delete_after_days: None,
+        }
+    }
+
+    /// Default visibility of new files.
+    #[must_use]
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = Some(private);
+        self
+    }
+
+    /// Default expiry of new files. Under 7 days needs Enterprise.
+    #[must_use]
+    pub fn expiry(mut self, expiry: BlobExpiry) -> Self {
+        self.expire = Some(expiry.to_query());
+        self
+    }
+
+    /// Maximum file size, from 512 bytes to 10 GiB.
+    #[must_use]
+    pub fn max_size(mut self, bytes: u64) -> Self {
+        self.max_size = Some(bytes);
+        self
+    }
+
+    /// Accepted extensions, 1 to 50, lowercase and without the dot
+    /// (`"pdf"`, `"tar.gz"`).
+    #[must_use]
+    pub fn extensions<I, S>(mut self, extensions: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.extensions =
+            Some(extensions.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Default cache of new files, as in
+    /// [`BlobUploadOptions::cache_control`].
+    #[must_use]
+    pub fn cache_control(mut self, value: impl Into<String>) -> Self {
+        self.cache_control = Some(value.into());
+        self
+    }
+
+    /// Deletes files this many days after they were written, from 1 to
+    /// 3650. Under 7 needs Enterprise. Deletion starts 24 hours after the
+    /// rule is saved.
+    #[must_use]
+    pub fn delete_after_days(mut self, days: u16) -> Self {
+        self.delete_after_days = Some(days);
+        self
+    }
+}
+
+/// A saved rule turned back into one to send, so the current rules can be
+/// changed and saved again.
+impl From<&BlobPrefixRule> for BlobRule {
+    fn from(rule: &BlobPrefixRule) -> Self {
+        let prefix = rule.prefix.strip_suffix('/').unwrap_or(&rule.prefix);
+        Self {
+            prefix: prefix.to_owned(),
+            private: rule.private,
+            expire: rule.expire.clone(),
+            max_size: rule.max_size,
+            extensions: (!rule.extensions.is_empty())
+                .then(|| rule.extensions.clone()),
+            cache_control: rule.cache_control.clone(),
+            delete_after_days: rule.delete_after_days,
+        }
+    }
+}
+
+/// What a token from [`BlobResource::create_upload_token`] allows: the
+/// values it pins and its limits. Unpinned values are chosen by whoever
+/// uploads with it.
+///
+/// ```
+/// use squarecloud::types::BlobUploadToken;
+///
+/// let token = BlobUploadToken::new()
+///     .prefix("avatars/123")
+///     .allowed_extensions(["png", "jpg", "webp"])
+///     .max_size(2 * 1024 * 1024)
+///     .expires_in(300);
+/// ```
+///
+/// [`BlobResource::create_upload_token`]: crate::resources::BlobResource::create_upload_token
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct BlobUploadToken {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) prefix: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) private: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) security_hash: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expire: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) max_size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) allowed_extensions: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) metadata: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expires_in: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) max_uses: Option<u32>,
+}
+
+impl BlobUploadToken {
+    /// A token that pins nothing, valid for 15 minutes and one upload.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Pins the file name.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// Pins the prefix; an upload with another one is refused with
+    /// [`BlobErrorCode::PrefixNotAllowed`](crate::errors::BlobErrorCode::PrefixNotAllowed).
+    #[must_use]
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    /// Pins the visibility.
+    #[must_use]
+    pub fn private(mut self, private: bool) -> Self {
+        self.private = Some(private);
+        self
+    }
+
+    /// Only with [`name`](Self::name): `false` lets the upload replace the
+    /// file with that name. Otherwise the name always gets a hash.
+    #[must_use]
+    pub fn security_hash(mut self, on: bool) -> Self {
+        self.security_hash = Some(on);
+        self
+    }
+
+    /// Pins the expiry. Under 7 days needs Enterprise.
+    #[must_use]
+    pub fn expiry(mut self, expiry: BlobExpiry) -> Self {
+        self.expire = Some(Some(expiry.to_query()));
+        self
+    }
+
+    /// Pins no expiry: files uploaded with the token are kept.
+    #[must_use]
+    pub fn no_expiry(mut self) -> Self {
+        self.expire = Some(None);
+        self
+    }
+
+    /// Maximum file size, from 512 bytes to 10 GiB.
+    #[must_use]
+    pub fn max_size(mut self, bytes: u64) -> Self {
+        self.max_size = Some(bytes);
+        self
+    }
+
+    /// Accepted extensions, 1 to 20, lowercase and without the dot.
+    #[must_use]
+    pub fn allowed_extensions<I, S>(mut self, extensions: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.allowed_extensions =
+            Some(extensions.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Adds a metadata entry to every file uploaded with the token. Pro and
+    /// Enterprise only.
+    #[must_use]
+    pub fn metadata(
+        mut self,
+        key: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.metadata.insert(key.into(), value.into());
+        self
+    }
+
+    /// How long the token lasts, from 60 to 3600 seconds. The API default
+    /// is 900.
+    #[must_use]
+    pub fn expires_in(mut self, seconds: u32) -> Self {
+        self.expires_in = Some(seconds);
+        self
+    }
+
+    /// How many uploads the token allows, from 1 to 100. The API default
+    /// is 1.
+    #[must_use]
+    pub fn max_uses(mut self, uses: u32) -> Self {
+        self.max_uses = Some(uses);
+        self
+    }
+}
+
+/// A token from [`BlobResource::create_upload_token`]. Its `Debug` output
+/// hides the token.
+///
+/// [`BlobResource::create_upload_token`]: crate::resources::BlobResource::create_upload_token
+#[derive(Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobUploadTokenCreated {
+    /// The token (`squp_...`), sent as the `Authorization` header of the
+    /// upload.
+    pub token: String,
+    /// When the token expires.
+    pub expires_at: Timestamp,
+    /// How many uploads the token allows.
+    pub max_uses: u32,
+}
+
+impl std::fmt::Debug for BlobUploadTokenCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BlobUploadTokenCreated")
+            .field("token", &"<redacted>")
+            .field("expires_at", &self.expires_at)
+            .field("max_uses", &self.max_uses)
+            .finish()
+    }
+}
+
+/// Limits of a link from [`BlobResource::create_share`]. Its `Debug`
+/// output hides the password.
+///
+/// For a public file the link leads to its public URL, so the password,
+/// the cap and the expiry only protect private files.
+///
+/// ```
+/// use squarecloud::types::BlobShareOptions;
+///
+/// // A week, at most 5 downloads.
+/// let options = BlobShareOptions::new()
+///     .expires_in(7 * 24 * 60 * 60)
+///     .max_downloads(5);
+/// ```
+///
+/// [`BlobResource::create_share`]: crate::resources::BlobResource::create_share
+#[derive(Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BlobShareOptions {
+    pub(crate) expires_in: Option<u32>,
+    pub(crate) max_downloads: Option<u32>,
+    pub(crate) password: Option<String>,
+}
+
+impl BlobShareOptions {
+    /// A link valid for one day, without a cap or a password.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How long the link lasts, from 60 seconds to 30 days. The API default
+    /// is one day.
+    #[must_use]
+    pub fn expires_in(mut self, seconds: u32) -> Self {
+        self.expires_in = Some(seconds);
+        self
+    }
+
+    /// How many downloads the link allows, from 1 to 10000. Once spent, the
+    /// link answers `410`.
+    #[must_use]
+    pub fn max_downloads(mut self, downloads: u32) -> Self {
+        self.max_downloads = Some(downloads);
+        self
+    }
+
+    /// A password of 8 to 128 characters asked before downloading. Pro and
+    /// Enterprise only.
+    #[must_use]
+    pub fn password(mut self, password: impl Into<String>) -> Self {
+        self.password = Some(password.into());
+        self
+    }
+}
+
+impl std::fmt::Debug for BlobShareOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BlobShareOptions")
+            .field("expires_in", &self.expires_in)
+            .field("max_downloads", &self.max_downloads)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+/// A link just created with
+/// [`BlobResource::create_share`](crate::resources::BlobResource::create_share).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobShare {
+    /// The share id, for
+    /// [`revoke_share`](crate::resources::BlobResource::revoke_share).
+    pub id: String,
+    /// The link to hand out.
+    pub url: String,
+    /// When the link expires.
+    pub expires_at: Timestamp,
+    /// The download cap, if any.
+    pub max_downloads: Option<u32>,
+    /// Whether the link asks for a password.
+    pub password: bool,
+    /// The id of the shared file.
+    pub object: String,
+    /// `true` when the file is public: its public URL still works, so the
+    /// link's limits do not restrict access to it.
+    pub object_is_public: bool,
+}
+
+/// An active link, from
+/// [`BlobResource::shares`](crate::resources::BlobResource::shares).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobShareInfo {
+    /// The share id.
+    pub id: String,
+    /// The link.
+    pub url: String,
+    /// The id of the shared file.
+    pub object: String,
+    /// When the link expires.
+    pub expires_at: Timestamp,
+    /// Downloads left, if the link has a cap.
+    pub remaining_downloads: Option<u32>,
+    /// Whether the link asks for a password.
+    pub password: bool,
+    /// When the link was created.
+    pub created_at: Timestamp,
+}
+
+/// The S3 key pair of the API key, from
+/// [`BlobResource::s3_credentials`](crate::resources::BlobResource::s3_credentials),
+/// for aws-cli, boto3, rclone and the AWS SDKs. Its `Debug` output hides
+/// the secret.
+#[derive(Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobS3Credentials {
+    /// The access key id (`SQ2_...`).
+    pub access_key_id: String,
+    /// The secret access key.
+    pub secret_access_key: String,
+    /// The gateway URL.
+    pub endpoint: String,
+    /// The region to configure, `"auto"`.
+    pub region: String,
+    /// The buckets of the account: `public` and `private`.
+    pub buckets: Vec<String>,
+    /// What the pair can do, following the API key's scopes.
+    pub access: BlobS3Access,
+    /// When the API key, and so the pair, expires.
+    pub expires_at: Option<Timestamp>,
+}
+
+impl std::fmt::Debug for BlobS3Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BlobS3Credentials")
+            .field("access_key_id", &self.access_key_id)
+            .field("secret_access_key", &"<redacted>")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("buckets", &self.buckets)
+            .field("access", &self.access)
+            .field("expires_at", &self.expires_at)
+            .finish()
+    }
+}
+
+/// Whether S3 credentials can read and write, each over the whole account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlobS3Access {
+    /// Can read every file.
+    pub read: bool,
+    /// Can write every file.
+    pub write: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

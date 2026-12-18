@@ -4,7 +4,8 @@ use squarecloud::{
     errors::BlobErrorCode,
     types::{
         BlobCopy, BlobDisposition, BlobDownloadOptions, BlobExpiry,
-        BlobListOptions, BlobRetry, BlobUpdate, BlobUploadOptions,
+        BlobListOptions, BlobRetry, BlobRule, BlobShareOptions, BlobUpdate,
+        BlobUploadOptions, BlobUploadToken,
     },
 };
 use wiremock::matchers::{
@@ -1727,4 +1728,346 @@ async fn blob_upload_large_retries_the_read_back() {
         .await
         .expect("the read-back should pass on the retry");
     assert_eq!(done.size, 600);
+}
+
+fn rules_reply() -> serde_json::Value {
+    json!({
+        "status": "success",
+        "response": { "rules": [
+            { "prefix": "invoices/", "private": true, "extensions": ["pdf"],
+              "created_at": "2026-09-25T12:00:00.000Z" },
+            { "prefix": "tmp/", "delete_after_days": 7,
+              "created_at": "2026-09-25T12:00:00.000Z",
+              "active_from": "2026-09-26T12:00:00.000Z" }
+        ]}
+    })
+}
+
+#[tokio::test]
+async fn blob_rules_decodes_each_rule() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/account/settings"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rules_reply()))
+        .mount(&server)
+        .await;
+
+    let rules = client.blob().rules().await.expect("rules() should decode");
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].prefix, "invoices/");
+    assert_eq!(rules[0].private, Some(true));
+    assert_eq!(rules[0].extensions, ["pdf"]);
+    assert_eq!(rules[0].active_from, None);
+    assert_eq!(rules[1].delete_after_days, Some(7));
+    assert!(rules[1].extensions.is_empty());
+    assert!(rules[1].active_from.is_some());
+}
+
+#[tokio::test]
+async fn blob_set_rules_sends_only_the_options_set() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/account/settings"))
+        .and(body_json(json!({ "rules": [
+            { "prefix": "invoices", "private": true, "extensions": ["pdf"] },
+            { "prefix": "avatars", "max_size": 2097152, "expire": "30d",
+              "cache_control": "max-age=86400" },
+            { "prefix": "tmp", "delete_after_days": 7 }
+        ]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rules_reply()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let saved = client
+        .blob()
+        .set_rules(&[
+            BlobRule::new("invoices").private(true).extensions(["pdf"]),
+            BlobRule::new("avatars")
+                .max_size(2_097_152)
+                .expiry(BlobExpiry::Days(30))
+                .cache_control("max-age=86400"),
+            BlobRule::new("tmp").delete_after_days(7),
+        ])
+        .await
+        .expect("set_rules() should return the saved rules");
+    assert_eq!(saved.len(), 2);
+}
+
+#[tokio::test]
+async fn blob_saved_rules_can_be_sent_back_unchanged() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/account/settings"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rules_reply()))
+        .mount(&server)
+        .await;
+    // Prefixes without the trailing `/`, and no empty extension list.
+    Mock::given(method("PUT"))
+        .and(path("/account/settings"))
+        .and(body_json(json!({ "rules": [
+            { "prefix": "invoices", "private": true, "extensions": ["pdf"] },
+            { "prefix": "tmp", "delete_after_days": 7 }
+        ]})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(rules_reply()))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let blob = client.blob();
+    let current = blob.rules().await.expect("rules");
+    let rules: Vec<BlobRule> = current.iter().map(BlobRule::from).collect();
+    blob.set_rules(&rules).await.expect("set_rules");
+}
+
+#[tokio::test]
+async fn blob_set_rules_maps_upgrade_required() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PUT"))
+        .and(path("/account/settings"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "status": "error", "code": "UPGRADE_REQUIRED"
+        })))
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .set_rules(&[BlobRule::new("tmp").delete_after_days(1)])
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::UpgradeRequired,
+        }) => {}
+        other => panic!("expected UpgradeRequired, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_create_upload_token_sends_the_pinned_values() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/upload-tokens"))
+        .and(body_json(json!({
+            "name": "avatar", "prefix": "avatars/123", "private": false,
+            "security_hash": false, "expire": null, "max_size": 2097152,
+            "allowed_extensions": ["png", "webp"], "metadata": { "user": "123" },
+            "expires_in": 300, "max_uses": 2
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "token": "squp_secret_value",
+                          "expires_at": "2026-09-25T12:05:00.000Z",
+                          "max_uses": 2 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let created = client
+        .blob()
+        .create_upload_token(
+            BlobUploadToken::new()
+                .name("avatar")
+                .prefix("avatars/123")
+                .private(false)
+                .security_hash(false)
+                .no_expiry()
+                .max_size(2_097_152)
+                .allowed_extensions(["png", "webp"])
+                .metadata("user", "123")
+                .expires_in(300)
+                .max_uses(2),
+        )
+        .await
+        .expect("create_upload_token() should decode the token");
+    assert_eq!(created.token, "squp_secret_value");
+    assert_eq!(created.max_uses, 2);
+    let debug = format!("{created:?}");
+    assert!(!debug.contains("squp_secret_value"), "{debug}");
+    assert!(debug.contains("<redacted>"), "{debug}");
+}
+
+#[tokio::test]
+async fn blob_upload_token_sends_an_expiry_or_nothing() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/upload-tokens"))
+        .and(body_json(json!({ "expire": "6h" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "token": "squp_a", "expires_at": "2026-09-25T12:15:00.000Z",
+                          "max_uses": 1 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/upload-tokens"))
+        .and(body_json(json!({})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "token": "squp_b", "expires_at": "2026-09-25T12:15:00.000Z",
+                          "max_uses": 1 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let blob = client.blob();
+    let pinned = BlobUploadToken::new().expiry(BlobExpiry::Hours(6));
+    assert_eq!(
+        blob.create_upload_token(pinned).await.expect("6h").token,
+        "squp_a"
+    );
+    let bare = BlobUploadToken::new();
+    assert_eq!(
+        blob.create_upload_token(bare).await.expect("bare").token,
+        "squp_b"
+    );
+}
+
+#[tokio::test]
+async fn blob_create_share_sends_the_limits() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/shares"))
+        .and(body_json(json!({
+            "object": "prv/1/reports/q3.pdf", "expires_in": 604800,
+            "max_downloads": 5, "password": "hunter2hunter2"
+        })))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "id": "q8Zr2LwX7nT0vKc4Hs1YbA",
+                "url": "https://files.squarecloud.dev/s/q8Zr2LwX7nT0vKc4Hs1YbA",
+                "expires_at": "2026-10-02T12:00:00.000Z",
+                "max_downloads": 5, "password": true,
+                "object": "prv/1/reports/q3.pdf", "object_is_public": false
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let options = BlobShareOptions::new()
+        .expires_in(604_800)
+        .max_downloads(5)
+        .password("hunter2hunter2");
+    let debug = format!("{options:?}");
+    assert!(!debug.contains("hunter2"), "{debug}");
+    let share = client
+        .blob()
+        .create_share("prv/1/reports/q3.pdf", options)
+        .await
+        .expect("create_share() should decode the sample reply");
+    assert_eq!(share.id, "q8Zr2LwX7nT0vKc4Hs1YbA");
+    assert_eq!(share.max_downloads, Some(5));
+    assert!(share.password);
+    assert_eq!(share.object, "prv/1/reports/q3.pdf");
+}
+
+#[tokio::test]
+async fn blob_create_share_with_defaults_sends_only_the_object() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/shares"))
+        .and(body_json(json!({ "object": "pub/1/a.png" })))
+        .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+            "status": "error", "code": "TOO_MANY_SHARES"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    match client
+        .blob()
+        .create_share("pub/1/a.png", BlobShareOptions::new())
+        .await
+    {
+        Err(ApiError::Service {
+            code: BlobErrorCode::TooManyShares,
+        }) => {}
+        other => panic!("expected TooManyShares, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_shares_lists_and_revokes() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/shares"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "shares": [{
+                "id": "q8Zr", "url": "https://files.squarecloud.dev/s/q8Zr",
+                "object": "prv/1/reports/q3.pdf",
+                "expires_at": "2026-10-02T12:00:00.000Z",
+                "remaining_downloads": null, "password": false,
+                "created_at": "2026-09-25T12:00:00.000Z"
+            }]}
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/shares"))
+        .and(body_json(json!({ "id": "q8Zr" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path("/shares"))
+        .and(body_json(json!({ "id": "gone" })))
+        .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+            "status": "error", "code": "SHARE_NOT_FOUND"
+        })))
+        .mount(&server)
+        .await;
+
+    let blob = client.blob();
+    let shares = blob.shares().await.expect("shares() should decode");
+    assert_eq!(shares[0].object, "prv/1/reports/q3.pdf");
+    assert_eq!(shares[0].remaining_downloads, None);
+    assert!(blob.revoke_share("q8Zr").await.expect("revoke"));
+    match blob.revoke_share("gone").await {
+        Err(ApiError::Service {
+            code: BlobErrorCode::ShareNotFound,
+        }) => {}
+        other => panic!("expected ShareNotFound, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn blob_s3_credentials_hide_the_secret_in_debug() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("GET"))
+        .and(path("/s3/credentials"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": {
+                "access_key_id": "SQ2_1_k7Hq2mX9",
+                "secret_access_key": "vR8nLq2Wz5Tc1Yb7",
+                "endpoint": "https://s3-blob.squarecloud.app",
+                "region": "auto", "buckets": ["public", "private"],
+                "access": { "read": true, "write": false },
+                "expires_at": null
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let creds = client
+        .blob()
+        .s3_credentials()
+        .await
+        .expect("s3_credentials() should decode");
+    assert_eq!(creds.secret_access_key, "vR8nLq2Wz5Tc1Yb7");
+    assert!(creds.access.read && !creds.access.write);
+    assert_eq!(creds.expires_at, None);
+    let debug = format!("{creds:?}");
+    assert!(!debug.contains("vR8nLq2Wz5Tc1Yb7"), "{debug}");
+    assert!(debug.contains("SQ2_1_k7Hq2mX9"), "{debug}");
 }

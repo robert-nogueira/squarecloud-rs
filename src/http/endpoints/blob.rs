@@ -1,7 +1,10 @@
 use reqwest::Method;
 use serde_json::json;
 
-use crate::types::{BlobDownloadOptions, BlobListOptions, BlobUploadOptions};
+use crate::types::{
+    BlobDownloadOptions, BlobListOptions, BlobRule, BlobShareOptions,
+    BlobUploadOptions, BlobUploadToken,
+};
 
 use super::Endpoint;
 
@@ -141,6 +144,53 @@ impl Endpoint {
 
     pub(crate) fn blob_chunked_open() -> Self {
         Self::builder("/objects/chunked/open", Method::GET).build()
+    }
+
+    pub(crate) fn blob_rules() -> Self {
+        Self::builder("/account/settings", Method::GET).build()
+    }
+
+    pub(crate) fn blob_set_rules(rules: &[BlobRule]) -> Self {
+        Self::builder("/account/settings", Method::PUT)
+            .json(json!({ "rules": rules }))
+            .build()
+    }
+
+    pub(crate) fn blob_upload_token(token: &BlobUploadToken) -> Self {
+        Self::builder("/upload-tokens", Method::POST)
+            .json(json!(token))
+            .build()
+    }
+
+    pub(crate) fn blob_share_create(
+        object: &str,
+        opts: &BlobShareOptions,
+    ) -> Self {
+        let mut body = json!({ "object": object });
+        if let Some(seconds) = opts.expires_in {
+            body["expires_in"] = seconds.into();
+        }
+        if let Some(downloads) = opts.max_downloads {
+            body["max_downloads"] = downloads.into();
+        }
+        if let Some(password) = &opts.password {
+            body["password"] = password.as_str().into();
+        }
+        Self::builder("/shares", Method::POST).json(body).build()
+    }
+
+    pub(crate) fn blob_shares() -> Self {
+        Self::builder("/shares", Method::GET).build()
+    }
+
+    pub(crate) fn blob_share_revoke(id: &str) -> Self {
+        Self::builder("/shares", Method::DELETE)
+            .json(json!({ "id": id }))
+            .build()
+    }
+
+    pub(crate) fn blob_s3_credentials() -> Self {
+        Self::builder("/s3/credentials", Method::GET).build()
     }
 }
 
