@@ -1,6 +1,8 @@
 use serde_json::json;
 use squarecloud::jiff::Timestamp;
-use squarecloud::types::{MemberGroup, MemberUpdate, WorkspaceUpdate};
+use squarecloud::types::{
+    MemberGroup, MemberUpdate, WorkspaceLock, WorkspaceUpdate,
+};
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -496,6 +498,7 @@ async fn workspace_update_sends_name_and_icon() {
         .await
         .expect("update() should decode the updated workspace");
     assert_eq!(updated.name.as_deref(), Some("Bots"));
+    assert!(!updated.require_2fa, "absent means not required");
     let icon = updated.icon.expect("the icon was set");
     assert_eq!(icon.name.as_deref(), Some("robot"));
 }
@@ -569,4 +572,82 @@ async fn workspace_shares_and_unshares_databases() {
             .await
             .expect("remove_database()")
     );
+}
+
+#[tokio::test]
+async fn all_workspaces_reads_the_two_factor_lock() {
+    let (client, server) = crate::mock_client().await;
+    let mut locked = workspace_json();
+    locked["id"] = "ws-locked".into();
+    locked["require_2fa"] = true.into();
+    locked["locked"] = "two_factor".into();
+    let mut unknown = workspace_json();
+    unknown["id"] = "ws-other".into();
+    unknown["locked"] = "billing".into();
+    Mock::given(method("GET"))
+        .and(path("/workspaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": [locked, workspace_json(), unknown]
+        })))
+        .mount(&server)
+        .await;
+
+    let all = client.all_workspaces().await.expect("all_workspaces()");
+    assert!(all[0].require_2fa);
+    assert_eq!(all[0].locked, Some(WorkspaceLock::TwoFactor));
+    // Neither field sent: not required, not locked.
+    assert!(!all[1].require_2fa);
+    assert_eq!(all[1].locked, None);
+    // A reason added later still decodes.
+    assert_eq!(all[2].locked, Some(WorkspaceLock::Unknown));
+}
+
+#[tokio::test]
+async fn workspace_info_reads_each_member_two_factor() {
+    let (client, server) = crate::mock_client().await;
+    let mut workspace = workspace_json();
+    workspace["require_2fa"] = true.into();
+    workspace["members"] = json!([
+        { "id": "user-123", "name": "Owner", "group": "owner",
+          "joinedAt": "2024-01-01T00:00:00Z", "two_factor": true },
+        { "id": "user-456", "name": "Dev", "group": "maintain",
+          "joinedAt": "2024-01-01T00:00:00Z", "two_factor": false },
+        { "id": "user-789", "name": "Guest", "group": "view",
+          "joinedAt": "2024-01-01T00:00:00Z" }
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/workspaces/ws-123"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": workspace
+        })))
+        .mount(&server)
+        .await;
+
+    let info = client.workspace("ws-123").info().await.expect("info()");
+    assert!(info.require_2fa);
+    let two_factor: Vec<_> =
+        info.members.iter().map(|m| m.two_factor).collect();
+    assert_eq!(two_factor, [Some(true), Some(false), None]);
+}
+
+#[tokio::test]
+async fn workspace_update_reads_require_2fa() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("PATCH"))
+        .and(path("/workspaces"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success",
+            "response": { "id": "ws-123", "name": "Bots", "require_2fa": true }
+        })))
+        .mount(&server)
+        .await;
+
+    let updated = client
+        .workspace("ws-123")
+        .update(WorkspaceUpdate::new().name("Bots"))
+        .await
+        .expect("update()");
+    assert!(updated.require_2fa);
 }

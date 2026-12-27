@@ -29,6 +29,12 @@ pub struct WorkspaceMember {
     /// on the caller's own row and to the owner; `None` otherwise.
     #[serde(default)]
     pub alerts: Option<bool>,
+    /// Whether the member has two-factor authentication on. The API sends
+    /// it only to the owner, from
+    /// [`WorkspaceResource::info`](crate::resources::WorkspaceResource::info);
+    /// `None` otherwise.
+    #[serde(default)]
+    pub two_factor: Option<bool>,
 }
 
 /// A permission group a workspace member can be given.
@@ -161,6 +167,31 @@ pub struct WorkspaceInfo {
     /// from [`WorkspaceResource::info`](crate::resources::WorkspaceResource::info).
     #[serde(default)]
     pub owner_features: Option<OwnerFeatures>,
+    /// Whether members need two-factor authentication on their account to
+    /// use the workspace. Without it, everything that goes through the
+    /// workspace answers `TWO_FACTOR_REQUIRED`; the owner is never locked
+    /// out. Only the dashboard can change it.
+    #[serde(default)]
+    pub require_2fa: bool,
+    /// Why the caller cannot use the workspace, in the list from
+    /// [`Client::all_workspaces`](crate::Client::all_workspaces). Its
+    /// `applications` and `databases` then come empty; the caller is still
+    /// a member and can leave. `None` when nothing is locked.
+    #[serde(default)]
+    pub locked: Option<WorkspaceLock>,
+}
+
+/// Why a workspace is locked for the caller, in [`WorkspaceInfo::locked`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkspaceLock {
+    /// The workspace requires two-factor authentication and the caller's
+    /// account does not have it on.
+    TwoFactor,
+    /// A reason this version of the crate does not know.
+    #[serde(other)]
+    Unknown,
 }
 
 /// A database shared with a workspace, in [`WorkspaceInfo::databases`].
@@ -258,6 +289,10 @@ pub struct UpdatedWorkspace {
     /// The workspace's icon, or `None` when it has none.
     #[serde(default)]
     pub icon: Option<WorkspaceIcon>,
+    /// Whether members need two-factor authentication, as in
+    /// [`WorkspaceInfo::require_2fa`].
+    #[serde(default)]
+    pub require_2fa: bool,
 }
 
 /// What a workspace owner's plan gives the members, in
@@ -323,6 +358,8 @@ mod tests {
             databases: vec![],
             icon: None,
             owner_features: None,
+            require_2fa: false,
+            locked: None,
         };
         let resource = ws.into_resource(Client::new("test"));
         assert_eq!(resource.id, "ws-abc");
