@@ -62,6 +62,9 @@ pub enum FileErrorCode {
     /// The API key is restricted to resources that do not cover this
     /// request.
     ResourceNotAllowed,
+    /// The caller is a workspace member without two-factor
+    /// authentication, in a workspace that requires it.
+    TwoFactorRequired,
     /// SquareCloud's own backing service is briefly unavailable (not a
     /// user database); retry in a few seconds.
     DatabaseUnavailable,
@@ -81,6 +84,9 @@ pub enum FileErrorCode {
     /// The written configuration of a website has no `SUBDOMAIN`. A website
     /// always keeps one, so set it back.
     SubdomainRequired,
+    /// Something already exists at the destination of a move; nothing was
+    /// renamed.
+    DestinationExists,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

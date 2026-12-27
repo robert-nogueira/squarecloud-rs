@@ -72,6 +72,9 @@ pub enum DatabaseErrorCode {
     /// The API key is restricted to resources that do not cover this
     /// request.
     ResourceNotAllowed,
+    /// The caller is a workspace member without two-factor
+    /// authentication, in a workspace that requires it.
+    TwoFactorRequired,
     /// SquareCloud's own backing service is briefly unavailable (not a
     /// user database); retry in a few seconds.
     DatabaseUnavailable,

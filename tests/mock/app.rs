@@ -7,6 +7,7 @@ use squarecloud::{
         AppErrorCode, DeployErrorCode, NetworkErrorCode, SnapshotErrorCode,
     },
     types::AnalyticsFilters,
+    types::CustomDomainAttach,
     types::DeploySource,
     types::DnsObservation,
     types::DnsRecordType,
@@ -554,6 +555,153 @@ async fn app_set_custom_domain_returns_true() {
             .await
             .expect("set_custom_domain() should succeed with mocked 200")
     );
+}
+
+#[tokio::test]
+async fn app_set_custom_domain_maps_two_factor_required() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "status": "error", "code": "TWO_FACTOR_REQUIRED"
+        })))
+        .mount(&server)
+        .await;
+
+    match client.app("app-123").set_custom_domain("example.com").await {
+        Err(ApiError::Service {
+            code: NetworkErrorCode::TwoFactorRequired,
+        }) => {}
+        other => panic!("expected TwoFactorRequired, got {other:?}"),
+    }
+}
+
+/// The 403 the API answers the first time an account uses a domain.
+fn domain_not_verified() -> serde_json::Value {
+    json!({
+        "status": "error",
+        "code": "DOMAIN_NOT_VERIFIED",
+        "message": "Create the TXT record _squarecloud-verify.example.com ...",
+        "record": {
+            "type": "txt",
+            "name": "_squarecloud-verify.example.com",
+            "value": "0123456789abcdef0123456789abcdef"
+        }
+    })
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_reports_attached() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .and(body_json(json!({ "custom": "example.com" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "success"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let outcome = client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+        .expect("attach_custom_domain() should read a success");
+    assert_eq!(outcome, CustomDomainAttach::Attached);
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_returns_the_record_to_create() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(
+            ResponseTemplate::new(403).set_body_json(domain_not_verified()),
+        )
+        .mount(&server)
+        .await;
+
+    let outcome = client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+        .expect("an unverified domain is not an error");
+    let CustomDomainAttach::VerificationRequired(record) = outcome else {
+        panic!("expected VerificationRequired, got {outcome:?}");
+    };
+    assert_eq!(record.record_type, "txt");
+    assert_eq!(record.name, "_squarecloud-verify.example.com");
+    assert_eq!(record.value, "0123456789abcdef0123456789abcdef");
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_without_a_record_is_an_error() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "status": "error", "code": "DOMAIN_NOT_VERIFIED"
+        })))
+        .mount(&server)
+        .await;
+
+    match client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+    {
+        Err(ApiError::Service {
+            code: NetworkErrorCode::DomainNotVerified,
+        }) => {}
+        other => panic!("expected DomainNotVerified, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_keeps_other_errors() {
+    let (client, server) = crate::mock_client().await;
+    // A record on another code does not turn it into a verification.
+    let mut body = domain_not_verified();
+    body["code"] = "UPGRADE_REQUIRED".into();
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(body))
+        .mount(&server)
+        .await;
+
+    match client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+    {
+        Err(ApiError::Service {
+            code: NetworkErrorCode::UpgradeRequired,
+        }) => {}
+        other => panic!("expected UpgradeRequired, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_keeps_the_status_of_a_proxy_page() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(
+            ResponseTemplate::new(502)
+                .set_body_string("<html>bad gateway</html>"),
+        )
+        .mount(&server)
+        .await;
+
+    match client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+    {
+        Err(ApiError::Http { status: 502, .. }) => {}
+        other => panic!("expected HTTP 502, got {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -2612,5 +2760,51 @@ async fn app_unlink_github_app() {
             code: DeployErrorCode::GitNotConfigured,
         }) => {}
         other => panic!("expected GitNotConfigured, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_does_not_read_an_error_status_as_attached() {
+    let (client, server) = crate::mock_client().await;
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({
+            "status": "success"
+        })))
+        .mount(&server)
+        .await;
+
+    match client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+    {
+        Err(ApiError::Http { status: 500, .. }) => {}
+        other => panic!("expected HTTP 500, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn app_attach_custom_domain_keeps_the_code_of_an_odd_record() {
+    let (client, server) = crate::mock_client().await;
+    // No `value`: the record is unusable, the code still reaches the caller.
+    Mock::given(method("POST"))
+        .and(path("/apps/app-123/network/custom"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "status": "error", "code": "DOMAIN_NOT_VERIFIED",
+            "record": { "type": "txt", "name": "_squarecloud-verify.example.com" }
+        })))
+        .mount(&server)
+        .await;
+
+    match client
+        .app("app-123")
+        .attach_custom_domain("example.com")
+        .await
+    {
+        Err(ApiError::Service {
+            code: NetworkErrorCode::DomainNotVerified,
+        }) => {}
+        other => panic!("expected DomainNotVerified, got {other:?}"),
     }
 }

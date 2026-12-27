@@ -52,6 +52,9 @@ pub enum NetworkErrorCode {
     /// The API key is restricted to resources that do not cover this
     /// request.
     ResourceNotAllowed,
+    /// The caller is a workspace member without two-factor
+    /// authentication, in a workspace that requires it.
+    TwoFactorRequired,
     /// SquareCloud's own backing service is briefly unavailable (not a
     /// user database); retry in a few seconds.
     DatabaseUnavailable,
@@ -75,6 +78,11 @@ pub enum NetworkErrorCode {
     OutboundUnavailable,
     /// The outbound connections could not be read. Try again later.
     OutboundFailed,
+    /// The account uses this custom domain for the first time and its TXT
+    /// verification record was not found.
+    /// [`AppResource::attach_custom_domain`](crate::resources::AppResource::attach_custom_domain)
+    /// returns that record to create.
+    DomainNotVerified,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

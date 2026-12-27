@@ -1,15 +1,18 @@
 use jiff::Timestamp;
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
     Endpoint,
     http::{
         NoData,
-        errors::{ApiError, NetworkErrorCode},
+        errors::{ApiError, NetworkErrorCode, ServiceErrorCode},
+        read_reply,
     },
     types::{
-        Analytics, AnalyticsFilters, DnsRecord, NetworkErrors,
-        NetworkLogEntry, NetworkPerformance, OutboundConnections,
+        Analytics, AnalyticsFilters, CustomDomainAttach, DnsRecord,
+        DomainVerification, NetworkErrors, NetworkLogEntry,
+        NetworkPerformance, OutboundConnections,
     },
 };
 
@@ -108,6 +111,11 @@ impl AppResource {
     /// [`dns_records`](AppResource::dns_records). Returns `Ok(true)` when the
     /// domain is registered.
     ///
+    /// The first time the account uses a domain the API answers
+    /// [`NetworkErrorCode::DomainNotVerified`] with a DNS record to create;
+    /// [`attach_custom_domain`](Self::attach_custom_domain) returns that
+    /// record.
+    ///
     /// # Errors
     ///
     /// Returns [`ApiError::Service`] with [`NetworkErrorCode::InvalidDomain`]
@@ -127,6 +135,66 @@ impl AppResource {
             .execute_request::<NoData>(request)
             .await?
             .into_bool_result()
+    }
+
+    /// Attaches the custom domain `custom` to the application, or returns
+    /// the DNS record that proves the account holds it.
+    ///
+    /// The first time the account uses a domain the answer is
+    /// [`CustomDomainAttach::VerificationRequired`]: create the TXT record
+    /// at the DNS provider, then call again, and the same call attaches the
+    /// domain once the record is found. The record is not asked while
+    /// another application of the account already uses the domain.
+    ///
+    /// Needs a Standard, Pro or Enterprise plan and a website (an
+    /// application with a subdomain). To remove the custom domain use
+    /// [`set_custom_domain`](Self::set_custom_domain) with `"@"`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::Transport`] if the request fails or the reply does
+    /// not decode, or [`ApiError::Service`] on an API-level error, such as
+    /// [`NetworkErrorCode::InvalidDomain`] or
+    /// [`NetworkErrorCode::UpgradeRequired`].
+    pub async fn attach_custom_domain(
+        &self,
+        custom: &str,
+    ) -> Result<CustomDomainAttach, ApiError<NetworkErrorCode>> {
+        #[derive(Deserialize)]
+        #[serde(tag = "status", rename_all = "lowercase")]
+        enum Reply {
+            Success {},
+            // `record` is read on its own, so a record of an unexpected
+            // shape still leaves the code.
+            Error {
+                code: String,
+                #[serde(default)]
+                record: Option<serde_json::Value>,
+            },
+        }
+        let endpoint = Endpoint::set_app_custom_domain(&self.id);
+        let request = endpoint
+            .request_builder(&self.client.http_client, &self.client.base_url)
+            .json(&json!({"custom": custom}))
+            .build()?;
+        let response = self.client.http_client.execute(request).await?;
+        let reply =
+            read_reply(response, |reply| matches!(reply, Reply::Error { .. }))
+                .await?;
+        match reply {
+            Reply::Success {} => Ok(CustomDomainAttach::Attached),
+            Reply::Error { code, record } => {
+                let record = record.and_then(|value| {
+                    serde_json::from_value::<DomainVerification>(value).ok()
+                });
+                match (NetworkErrorCode::from_wire(code), record) {
+                    (NetworkErrorCode::DomainNotVerified, Some(record)) => {
+                        Ok(CustomDomainAttach::VerificationRequired(record))
+                    }
+                    (code, _) => Err(ApiError::Service { code }),
+                }
+            }
+        }
     }
 
     /// Returns edge-network error analytics for the application.

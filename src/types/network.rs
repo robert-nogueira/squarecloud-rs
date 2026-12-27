@@ -602,3 +602,30 @@ pub struct ConnectionsPerMinute {
     /// New connections in it.
     pub count: u64,
 }
+
+/// What [`AppResource::attach_custom_domain`] did.
+///
+/// [`AppResource::attach_custom_domain`]: crate::resources::AppResource::attach_custom_domain
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CustomDomainAttach {
+    /// The domain is attached to the application.
+    Attached,
+    /// The account uses the domain for the first time: create this DNS
+    /// record, then call again to attach it.
+    VerificationRequired(DomainVerification),
+}
+
+/// The DNS record proving an account holds a custom domain. It is always
+/// the same for the same account and domain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct DomainVerification {
+    /// The record type, `"txt"`.
+    #[serde(rename = "type")]
+    pub record_type: String,
+    /// The record name, such as `_squarecloud-verify.example.com`.
+    pub name: String,
+    /// The value to store in the record.
+    pub value: String,
+}

@@ -101,6 +101,10 @@ name = "set_custom_domain"
 path = "examples/apps/set_custom_domain.rs"
 
 [[example]]
+name = "attach_custom_domain"
+path = "examples/apps/attach_custom_domain.rs"
+
+[[example]]
 name = "app_network_errors"
 path = "examples/apps/network_errors.rs"
 

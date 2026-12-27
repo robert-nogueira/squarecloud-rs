@@ -69,6 +69,9 @@ pub enum SnapshotErrorCode {
     /// The API key is restricted to resources that do not cover this
     /// request.
     ResourceNotAllowed,
+    /// The caller is a workspace member without two-factor
+    /// authentication, in a workspace that requires it.
+    TwoFactorRequired,
     /// SquareCloud's own backing service is briefly unavailable (not a
     /// user database); retry in a few seconds.
     DatabaseUnavailable,
@@ -97,6 +100,8 @@ pub enum SnapshotErrorCode {
     /// The database is being upgraded to a new version, and the request
     /// changed nothing. Try again in a few minutes.
     UpgradeInProgress,
+    /// The files add up to more than 10 GB, the most a snapshot holds.
+    SnapshotTooLarge,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]

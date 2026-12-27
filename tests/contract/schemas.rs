@@ -1,9 +1,9 @@
 use squarecloud::types::{
     AccountInfo, Analytics, AnalyticsItem, AppDomain, AppInfo, AppMetrics,
     AppSummary, Database, DatabaseInfo, DatabaseMetrics, DatabaseSummary,
-    Deploy, DnsRecord, FileContent, FileInfo, LoadBalancer, LoadBalancerApp,
-    LoadBalancers, NetworkErrorByStatus, NetworkErrorPath,
-    NetworkErrorTimeseries, NetworkErrors, NetworkLogEntry,
+    Deploy, DnsRecord, DomainVerification, FileContent, FileInfo,
+    LoadBalancer, LoadBalancerApp, LoadBalancers, NetworkErrorByStatus,
+    NetworkErrorPath, NetworkErrorTimeseries, NetworkErrors, NetworkLogEntry,
     NetworkPerformance, NetworkPerformanceColo, NetworkPerformanceCountry,
     NetworkPerformancePath, NetworkPerformanceTimeseries, NewWorkspace, Plan,
     RestoreStatus, RuntimeStats, RuntimeStatsListItem, ServiceStatus,
@@ -418,4 +418,22 @@ async fn workspace_created_example_deserializes_as_new_workspace() {
         .unwrap_or_else(|e| panic!("{e}\n    json: {example}"));
     assert!(!created.id.is_empty());
     assert!(created.name.is_some_and(|name| !name.is_empty()));
+}
+
+/// `attach_custom_domain` reads `record` from the 403 the API answers for a
+/// domain new to the account. `ErrorBody` does not describe it, so the
+/// documented example is the contract.
+#[tokio::test]
+async fn domain_not_verified_example_record_deserializes_as_domain_verification()
+ {
+    let spec = crate::fetch_full_spec().await;
+    let example = spec.pointer(
+        "/paths/~1v2~1apps~1{appId}~1network~1custom/post/responses/403\
+         /content/application~1json/examples/domain_not_verified/value",
+    );
+    let example =
+        example.expect("the 403 domain_not_verified example is gone");
+    assert_eq!(example["code"], "DOMAIN_NOT_VERIFIED");
+    serde_json::from_value::<DomainVerification>(example["record"].clone())
+        .expect("the example's record no longer decodes");
 }
