@@ -2,7 +2,10 @@ use reqwest::Method;
 use serde_json::json;
 
 use crate::{
-    errors::SnapshotErrorCode,
+    errors::{
+        GetAppSnapshotsError, GetAppSnapshotsRestoreError,
+        PostAppSnapshotsError, PostAppSnapshotsRestoreError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -36,7 +39,7 @@ pub(crate) struct GetAppSnapshots<'a> {
 
 impl Endpoint for GetAppSnapshots<'_> {
     type Data = Vec<Snapshot>;
-    type Error = SnapshotErrorCode;
+    type Error = GetAppSnapshotsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/snapshots";
 
@@ -51,7 +54,7 @@ pub(crate) struct PostAppSnapshots<'a> {
 
 impl Endpoint for PostAppSnapshots<'_> {
     type Data = SnapshotReference;
-    type Error = SnapshotErrorCode;
+    type Error = PostAppSnapshotsError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/snapshots";
 
@@ -68,7 +71,7 @@ pub(crate) struct PostAppSnapshotsRestore<'a> {
 
 impl Endpoint for PostAppSnapshotsRestore<'_> {
     type Data = NoData;
-    type Error = SnapshotErrorCode;
+    type Error = PostAppSnapshotsRestoreError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/snapshots/restore";
 
@@ -90,7 +93,7 @@ pub(crate) struct GetAppSnapshotsRestore<'a> {
 
 impl Endpoint for GetAppSnapshotsRestore<'_> {
     type Data = RestoreStatus;
-    type Error = SnapshotErrorCode;
+    type Error = GetAppSnapshotsRestoreError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/snapshots/restore";
 

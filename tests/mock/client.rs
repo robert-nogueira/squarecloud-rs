@@ -1,7 +1,7 @@
 use serde_json::json;
+use squarecloud::errors::GetServiceStatusError;
 use squarecloud::{
     ApiError,
-    errors::ServiceStatusErrorCode,
     types::{HealthState, IncidentKind, SnapshotOrigin},
 };
 use wiremock::matchers::{body_json, method, path, query_param};
@@ -149,7 +149,7 @@ async fn service_status_error_envelope_maps_to_service_code() {
     assert!(matches!(
         err,
         ApiError::Service {
-            code: ServiceStatusErrorCode::InternalServerError
+            code: GetServiceStatusError::InternalServerError
         }
     ));
 }

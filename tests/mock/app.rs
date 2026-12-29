@@ -1,23 +1,20 @@
 use futures_util::StreamExt;
 use jiff::Timestamp;
 use serde_json::json;
+use squarecloud::errors::{
+    DeleteAppDeployGithubAppError, GetAppNetworkAnalyticsError,
+    GetAppNetworkDnsError, GetAppNetworkErrorsError, GetAppNetworkLogsError,
+    GetAppNetworkOutboundError, GetAppNetworkPerformanceError,
+    GetAppRealtimeError, PostAppNetworkCustomError,
+    PostAppNetworkPurgeCacheError, PostAppSnapshotsRestoreError,
+    PostAppStartError,
+};
 use squarecloud::{
-    ApiError, CommitError, LogStream,
-    errors::{
-        AppErrorCode, DeployErrorCode, NetworkErrorCode, SnapshotErrorCode,
-    },
-    types::AnalyticsFilters,
-    types::CustomDomainAttach,
-    types::DeploySource,
-    types::DnsObservation,
-    types::DnsRecordType,
-    types::FileType,
-    types::MetricsRange,
-    types::OutboundProtocol,
-    types::OutboundSource,
-    types::RealtimeEvent,
-    types::RestoreState,
-    types::SnapshotOrigin,
+    ApiError, CommitError, LogStream, types::AnalyticsFilters,
+    types::CustomDomainAttach, types::DeploySource, types::DnsObservation,
+    types::DnsRecordType, types::FileType, types::MetricsRange,
+    types::OutboundProtocol, types::OutboundSource, types::RealtimeEvent,
+    types::RestoreState, types::SnapshotOrigin,
 };
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
@@ -426,7 +423,7 @@ async fn app_analytics_invalid_time_range() {
         .expect("hardcoded RFC3339 timestamp");
     match client.app("app-123").analytics(start, end).await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::InvalidTimeRange,
+            code: GetAppNetworkAnalyticsError::InvalidTimeRange,
         }) => {}
         other => panic!("expected InvalidTimeRange, got {other:?}"),
     }
@@ -531,7 +528,7 @@ async fn app_dns_records_no_custom_domain() {
 
     match client.app("app-123").dns_records().await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::NoCustomDomain,
+            code: GetAppNetworkDnsError::NoCustomDomain,
         }) => {}
         other => panic!("expected NoCustomDomain, got {other:?}"),
     }
@@ -570,7 +567,7 @@ async fn app_set_custom_domain_maps_two_factor_required() {
 
     match client.app("app-123").set_custom_domain("example.com").await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::TwoFactorRequired,
+            code: PostAppNetworkCustomError::TwoFactorRequired,
         }) => {}
         other => panic!("expected TwoFactorRequired, got {other:?}"),
     }
@@ -652,7 +649,7 @@ async fn app_attach_custom_domain_without_a_record_is_an_error() {
         .await
     {
         Err(ApiError::Service {
-            code: NetworkErrorCode::DomainNotVerified,
+            code: PostAppNetworkCustomError::DomainNotVerified,
         }) => {}
         other => panic!("expected DomainNotVerified, got {other:?}"),
     }
@@ -676,7 +673,7 @@ async fn app_attach_custom_domain_keeps_other_errors() {
         .await
     {
         Err(ApiError::Service {
-            code: NetworkErrorCode::UpgradeRequired,
+            code: PostAppNetworkCustomError::UpgradeRequired,
         }) => {}
         other => panic!("expected UpgradeRequired, got {other:?}"),
     }
@@ -915,7 +912,7 @@ async fn app_network_errors_invalid_time_range() {
         .await
     {
         Err(ApiError::Service {
-            code: NetworkErrorCode::InvalidTimeRange,
+            code: GetAppNetworkErrorsError::InvalidTimeRange,
         }) => {}
         other => panic!("expected InvalidTimeRange, got {other:?}"),
     }
@@ -1097,7 +1094,7 @@ async fn app_network_logs_invalid_time_range() {
         .expect("hardcoded RFC3339 timestamp");
     match client.app("app-123").network_logs(start, end).await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::InvalidTimeRange,
+            code: GetAppNetworkLogsError::InvalidTimeRange,
         }) => {}
         other => panic!("expected InvalidTimeRange, got {other:?}"),
     }
@@ -1253,7 +1250,7 @@ async fn app_network_performance_invalid_time_range() {
         .expect("hardcoded RFC3339 timestamp");
     match client.app("app-123").network_performance(start, end).await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::InvalidTimeRange,
+            code: GetAppNetworkPerformanceError::InvalidTimeRange,
         }) => {}
         other => panic!("expected InvalidTimeRange, got {other:?}"),
     }
@@ -1292,7 +1289,7 @@ async fn app_purge_cache_keep_calm() {
 
     match client.app("app-123").purge_cache().await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::KeepCalm,
+            code: PostAppNetworkPurgeCacheError::KeepCalm,
         }) => {}
         other => panic!("expected KeepCalm, got {other:?}"),
     }
@@ -1453,7 +1450,7 @@ async fn app_start_already_started() {
 
     match client.app("app-123").start().await {
         Err(ApiError::Service {
-            code: AppErrorCode::ContainerAlreadyStarted,
+            code: PostAppStartError::ContainerAlreadyStarted,
         }) => {}
         other => panic!("expected ContainerAlreadyStarted, got {other:?}"),
     }
@@ -1938,7 +1935,7 @@ async fn app_restore_in_background_returns_processing_code() {
         .await;
     match result {
         Err(ApiError::Service {
-            code: SnapshotErrorCode::SnapshotRestoreProcessing,
+            code: PostAppSnapshotsRestoreError::SnapshotRestoreProcessing,
         }) => {}
         other => panic!("expected SnapshotRestoreProcessing, got {other:?}"),
     }
@@ -2144,7 +2141,7 @@ async fn realtime_refused_connection_yields_typed_error() {
     assert_eq!(events.len(), 1, "{events:?}");
     match &events[0] {
         Err(ApiError::Service {
-            code: AppErrorCode::RealtimeMaxConnections,
+            code: GetAppRealtimeError::RealtimeMaxConnections,
         }) => {}
         other => panic!("expected RealtimeMaxConnections, got {other:?}"),
     }
@@ -2213,7 +2210,7 @@ async fn realtime_json_error_with_ok_status_is_not_parsed_as_sse() {
     assert_eq!(events.len(), 1, "{events:?}");
     match &events[0] {
         Err(ApiError::Service {
-            code: AppErrorCode::ContainerNotFound,
+            code: GetAppRealtimeError::ContainerNotFound,
         }) => {}
         other => panic!("expected ContainerNotFound, got {other:?}"),
     }
@@ -2339,7 +2336,7 @@ async fn realtime_error_event_with_empty_data_ends_the_stream() {
     assert_eq!(events.len(), 1, "{events:?}");
     match &events[0] {
         Err(ApiError::Service {
-            code: AppErrorCode::Unknown(raw),
+            code: GetAppRealtimeError::Unknown(raw),
         }) => assert_eq!(raw.as_str(), ""),
         other => panic!("expected an error, got {other:?}"),
     }
@@ -2364,7 +2361,7 @@ async fn realtime_event_without_final_blank_line_is_flushed() {
     assert_eq!(events.len(), 1, "{events:?}");
     match &events[0] {
         Err(ApiError::Service {
-            code: AppErrorCode::ContainerNotFound,
+            code: GetAppRealtimeError::ContainerNotFound,
         }) => {}
         other => panic!("expected ContainerNotFound, got {other:?}"),
     }
@@ -2386,7 +2383,7 @@ async fn realtime_problem_json_refusal_is_recognised() {
     match &events[..] {
         [
             Err(ApiError::Service {
-                code: AppErrorCode::ContainerNotFound,
+                code: GetAppRealtimeError::ContainerNotFound,
             }),
         ] => {}
         other => panic!("expected ContainerNotFound, got {other:?}"),
@@ -2535,7 +2532,7 @@ async fn realtime_error_event_terminates_the_stream() {
     assert!(matches!(
         events[1],
         Err(ApiError::Service {
-            code: AppErrorCode::ContainerNotFound
+            code: GetAppRealtimeError::ContainerNotFound
         })
     ));
 }
@@ -2696,7 +2693,7 @@ async fn app_network_outbound_unavailable() {
 
     match client.app("app-123").network_outbound().await {
         Err(ApiError::Service {
-            code: NetworkErrorCode::OutboundUnavailable,
+            code: GetAppNetworkOutboundError::OutboundUnavailable,
         }) => {}
         other => panic!("expected OutboundUnavailable, got {other:?}"),
     }
@@ -2757,7 +2754,7 @@ async fn app_unlink_github_app() {
     );
     match app.unlink_github_app().await {
         Err(ApiError::Service {
-            code: DeployErrorCode::GitNotConfigured,
+            code: DeleteAppDeployGithubAppError::GitNotConfigured,
         }) => {}
         other => panic!("expected GitNotConfigured, got {other:?}"),
     }
@@ -2803,7 +2800,7 @@ async fn app_attach_custom_domain_keeps_the_code_of_an_odd_record() {
         .await
     {
         Err(ApiError::Service {
-            code: NetworkErrorCode::DomainNotVerified,
+            code: PostAppNetworkCustomError::DomainNotVerified,
         }) => {}
         other => panic!("expected DomainNotVerified, got {other:?}"),
     }

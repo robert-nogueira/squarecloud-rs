@@ -1,7 +1,7 @@
 use reqwest::Method;
 
 use crate::{
-    errors::{AccountErrorCode, SnapshotErrorCode},
+    errors::{GetUsersMeError, GetUsersSnapshotsError},
     http::endpoints::Endpoint,
     types::{AccountInfo, Snapshot, SnapshotScope},
 };
@@ -22,7 +22,7 @@ pub(crate) struct GetUsersMe;
 
 impl Endpoint for GetUsersMe {
     type Data = AccountInfo;
-    type Error = AccountErrorCode;
+    type Error = GetUsersMeError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/users/me";
 
@@ -37,7 +37,7 @@ pub(crate) struct GetUsersSnapshots {
 
 impl Endpoint for GetUsersSnapshots {
     type Data = Vec<Snapshot>;
-    type Error = SnapshotErrorCode;
+    type Error = GetUsersSnapshotsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/users/snapshots";
 

@@ -5,7 +5,10 @@ use crate::{
             DeleteAppFile, FileWrite, GetAppFileContent, GetAppFiles,
             PatchAppFile, PutAppFile,
         },
-        errors::{ApiError, FileErrorCode},
+        errors::{
+            ApiError, DeleteAppFileError, GetAppFileContentError,
+            GetAppFilesError, PatchAppFileError, PutAppFileError,
+        },
     },
     types::{FileContent, FileInfo},
 };
@@ -15,9 +18,10 @@ use crate::{
 /// Obtain a `FileResource` by calling [`AppResource::file`] with the desired
 /// path. The path stored in [`FileResource::path`] is the default target for
 /// [`write`](FileResource::write), [`write_bytes`](FileResource::write_bytes),
-/// [`delete`](FileResource::delete), and [`move_to`](FileResource::move_to). The [`read`](FileResource::read) and
-/// [`all_files`](FileResource::all_files) methods accept an explicit path
-/// argument so that a single handle can be used for broader operations.
+/// [`delete`](FileResource::delete), and [`move_to`](FileResource::move_to).
+/// The [`read`](FileResource::read) and [`all_files`](FileResource::all_files)
+/// methods accept an explicit path argument so that a single handle can be
+/// used for broader operations.
 ///
 /// [`AppResource::file`]: crate::resources::AppResource::file
 pub struct FileResource {
@@ -54,7 +58,7 @@ impl FileResource {
     pub async fn write(
         &self,
         content: &str,
-    ) -> Result<bool, ApiError<FileErrorCode>> {
+    ) -> Result<bool, ApiError<PutAppFileError>> {
         self.client
             .send(PutAppFile {
                 app_id: &self.app_id,
@@ -76,15 +80,15 @@ impl FileResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error. Writes are
-    /// capped at 10 MB and answer [`FileErrorCode::PayloadTooLarge`] past it;
-    /// base64 makes the request about a third larger than `content`, so a
-    /// binary file close to the cap can be rejected. A rejection from a
-    /// proxy in front of the API carries no API envelope and arrives as
+    /// capped at 10 MB and answer [`PutAppFileError::PayloadTooLarge`] past
+    /// it; base64 makes the request about a third larger than `content`, so a
+    /// binary file close to the cap can be rejected. A rejection from a proxy
+    /// in front of the API carries no API envelope and arrives as
     /// [`ApiError::Transport`].
     pub async fn write_bytes(
         &self,
         content: &[u8],
-    ) -> Result<bool, ApiError<FileErrorCode>> {
+    ) -> Result<bool, ApiError<PutAppFileError>> {
         self.client
             .send(PutAppFile {
                 app_id: &self.app_id,
@@ -105,13 +109,13 @@ impl FileResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`FileErrorCode::FileNotFound`] if the file does not exist or
-    /// [`FileErrorCode::FileTooLarge`] if it is larger than the 10 MB the file
-    /// manager reads.
+    /// [`GetAppFileContentError::FileNotFound`] if the file does not exist or
+    /// [`GetAppFileContentError::FileTooLarge`] if it is larger than the 10 MB
+    /// the file manager reads.
     pub async fn read(
         &self,
         path: &str,
-    ) -> Result<FileContent, ApiError<FileErrorCode>> {
+    ) -> Result<FileContent, ApiError<GetAppFileContentError>> {
         self.client
             .send(GetAppFileContent {
                 app_id: &self.app_id,
@@ -128,7 +132,7 @@ impl FileResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] if the file does not exist.
-    pub async fn delete(&self) -> Result<bool, ApiError<FileErrorCode>> {
+    pub async fn delete(&self) -> Result<bool, ApiError<DeleteAppFileError>> {
         self.client
             .send(DeleteAppFile {
                 app_id: &self.app_id,
@@ -151,7 +155,7 @@ impl FileResource {
     pub async fn move_to(
         &self,
         destination_path: &str,
-    ) -> Result<bool, ApiError<FileErrorCode>> {
+    ) -> Result<bool, ApiError<PatchAppFileError>> {
         self.client
             .send(PatchAppFile {
                 app_id: &self.app_id,
@@ -185,11 +189,11 @@ impl FileResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] if `path` is not a directory
-    /// (with [`FileErrorCode::FileNotFound`] if it does not exist).
+    /// (with [`GetAppFilesError::FileNotFound`] if it does not exist).
     pub async fn all_files(
         &self,
         path: &str,
-    ) -> Result<Vec<FileInfo>, ApiError<FileErrorCode>> {
+    ) -> Result<Vec<FileInfo>, ApiError<GetAppFilesError>> {
         self.client
             .send(GetAppFiles {
                 app_id: &self.app_id,

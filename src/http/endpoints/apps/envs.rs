@@ -4,7 +4,9 @@ use reqwest::Method;
 use serde_json::json;
 
 use crate::{
-    errors::EnvErrorCode,
+    errors::{
+        DeleteAppEnvsError, GetAppEnvsError, PostAppEnvsError, PutAppEnvsError,
+    },
     http::endpoints::{Body, Endpoint},
 };
 
@@ -34,7 +36,7 @@ pub(crate) struct GetAppEnvs<'a> {
 
 impl Endpoint for GetAppEnvs<'_> {
     type Data = HashMap<String, String>;
-    type Error = EnvErrorCode;
+    type Error = GetAppEnvsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/envs";
 
@@ -51,7 +53,7 @@ pub(crate) struct PostAppEnvs<'a> {
 
 impl Endpoint for PostAppEnvs<'_> {
     type Data = HashMap<String, String>;
-    type Error = EnvErrorCode;
+    type Error = PostAppEnvsError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/envs";
 
@@ -72,7 +74,7 @@ pub(crate) struct PutAppEnvs<'a> {
 
 impl Endpoint for PutAppEnvs<'_> {
     type Data = HashMap<String, String>;
-    type Error = EnvErrorCode;
+    type Error = PutAppEnvsError;
     const METHOD: Method = Method::PUT;
     const PATH: &'static str = "/apps/{app_id}/envs";
 
@@ -93,7 +95,7 @@ pub(crate) struct DeleteAppEnvs<'a> {
 
 impl Endpoint for DeleteAppEnvs<'_> {
     type Data = HashMap<String, String>;
-    type Error = EnvErrorCode;
+    type Error = DeleteAppEnvsError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/apps/{app_id}/envs";
 

@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::Ids;
 use crate::{
-    errors::WorkspaceErrorCode,
+    errors::{DeleteWorkspaceDatabasesError, PostWorkspaceDatabasesError},
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -29,7 +29,7 @@ pub(crate) struct PostWorkspaceDatabases<'a> {
 
 impl Endpoint for PostWorkspaceDatabases<'_> {
     type Data = NoData;
-    type Error = WorkspaceErrorCode;
+    type Error = PostWorkspaceDatabasesError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/workspaces/databases";
 
@@ -49,7 +49,7 @@ pub(crate) struct DeleteWorkspaceDatabases<'a> {
 
 impl Endpoint for DeleteWorkspaceDatabases<'_> {
     type Data = NoData;
-    type Error = WorkspaceErrorCode;
+    type Error = DeleteWorkspaceDatabasesError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/workspaces/databases";
 

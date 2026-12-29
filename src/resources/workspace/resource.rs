@@ -10,7 +10,9 @@ use crate::{
             },
         },
         errors::{
-            ApiError, AppErrorCode, DatabaseErrorCode, WorkspaceErrorCode,
+            ApiError, DeleteWorkspacesError, DeleteWorkspacesLeaveError,
+            GetAppsStatusError, GetDatabasesStatusError, GetWorkspaceError,
+            PatchWorkspacesError,
         },
     },
     types::{
@@ -59,7 +61,7 @@ impl WorkspaceResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn info(
         &self,
-    ) -> Result<WorkspaceInfo, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<WorkspaceInfo, ApiError<GetWorkspaceError>> {
         self.client
             .send(GetWorkspace {
                 workspace_id: &self.id,
@@ -78,7 +80,7 @@ impl WorkspaceResource {
     pub async fn update(
         &self,
         update: WorkspaceUpdate,
-    ) -> Result<UpdatedWorkspace, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<UpdatedWorkspace, ApiError<PatchWorkspacesError>> {
         self.client
             .send(PatchWorkspaces {
                 workspace_id: &self.id,
@@ -96,7 +98,7 @@ impl WorkspaceResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn apps_status(
         &self,
-    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<AppErrorCode>> {
+    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<GetAppsStatusError>> {
         self.client
             .send(GetAppsStatus {
                 workspace_id: Some(&self.id),
@@ -113,7 +115,8 @@ impl WorkspaceResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn databases_status(
         &self,
-    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<DatabaseErrorCode>> {
+    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<GetDatabasesStatusError>>
+    {
         self.client
             .send(GetDatabasesStatus {
                 workspace_id: Some(&self.id),
@@ -131,7 +134,9 @@ impl WorkspaceResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] if the account is the owner or is
     /// not a member.
-    pub async fn leave(&self) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    pub async fn leave(
+        &self,
+    ) -> Result<bool, ApiError<DeleteWorkspacesLeaveError>> {
         self.client
             .send(DeleteWorkspacesLeave {
                 workspace_id: &self.id,
@@ -151,7 +156,9 @@ impl WorkspaceResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] if the authenticated account is
     /// not the owner.
-    pub async fn delete(&self) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    pub async fn delete(
+        &self,
+    ) -> Result<bool, ApiError<DeleteWorkspacesError>> {
         self.client
             .send(DeleteWorkspaces {
                 workspace_id: &self.id,

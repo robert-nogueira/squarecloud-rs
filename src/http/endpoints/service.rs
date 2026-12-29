@@ -1,7 +1,7 @@
 use reqwest::Method;
 
 use crate::{
-    errors::ServiceStatusErrorCode, http::endpoints::Endpoint,
+    errors::GetServiceStatusError, http::endpoints::Endpoint,
     types::ServiceStatus,
 };
 
@@ -19,7 +19,7 @@ pub(crate) struct GetServiceStatus;
 
 impl Endpoint for GetServiceStatus {
     type Data = ServiceStatus;
-    type Error = ServiceStatusErrorCode;
+    type Error = GetServiceStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/service/status";
 

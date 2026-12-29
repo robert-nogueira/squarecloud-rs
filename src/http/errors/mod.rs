@@ -6,8 +6,34 @@
 //! recognise are preserved in its `Unknown` variant as a raw
 //! [`ErrorCode`].
 
+/// Implements the sealed [`ServiceErrorCode`] machinery plus the
+/// `enum == ErrorCode` comparison for an error-code enum. A route enum
+/// also lists the wire codes of its variants, which the contract tests
+/// compare with the spec.
+macro_rules! impl_service_error_code {
+    ($ty:ty) => {
+        impl_service_error_code!($ty, []);
+    };
+    ($ty:ty, [$($code:literal),* $(,)?]) => {
+        impl crate::http::errors::sealed::Sealed for $ty {}
+        impl crate::http::errors::ServiceErrorCode for $ty {
+            const NAME: &'static str = stringify!($ty);
+            const CODES: &'static [&'static str] = &[$($code),*];
+            fn is_unknown(&self) -> bool {
+                matches!(self, Self::Unknown(_))
+            }
+        }
+        impl PartialEq<crate::http::errors::ErrorCode> for $ty {
+            fn eq(&self, other: &crate::http::errors::ErrorCode) -> bool {
+                other == self
+            }
+        }
+    };
+}
+
 mod code;
 mod domains;
+mod routes;
 
 pub use code::ErrorCode;
 pub use domains::{
@@ -15,6 +41,44 @@ pub use domains::{
     DeployErrorCode, EnvErrorCode, FileErrorCode, MemberErrorCode,
     NetworkErrorCode, ServiceStatusErrorCode, SnapshotErrorCode,
     UploadErrorCode, WorkspaceErrorCode,
+};
+pub use routes::{
+    DeleteAppDeployGithubAppError, DeleteAppEnvsError, DeleteAppError,
+    DeleteAppFileError, DeleteDatabaseError, DeleteObjectsChunkedError,
+    DeleteObjectsError, DeleteSharesError, DeleteWorkspaceApplicationsError,
+    DeleteWorkspaceDatabasesError, DeleteWorkspaceMembersError,
+    DeleteWorkspacesError, DeleteWorkspacesLeaveError,
+    GetAccountSettingsError, GetAccountStatsError,
+    GetAppCurrentDeploymentError, GetAppDeploymentsError, GetAppEnvsError,
+    GetAppError, GetAppFileContentError, GetAppFilesError, GetAppLogsError,
+    GetAppMetricsError, GetAppNetworkAnalyticsError, GetAppNetworkDnsError,
+    GetAppNetworkErrorsError, GetAppNetworkLogsError,
+    GetAppNetworkOutboundError, GetAppNetworkPerformanceError,
+    GetAppRealtimeError, GetAppSnapshotsError, GetAppSnapshotsRestoreError,
+    GetAppStatusError, GetAppsDomainsError, GetAppsLoadBalancersError,
+    GetAppsStatusError, GetDatabaseCertificateError, GetDatabaseError,
+    GetDatabaseMetricsError, GetDatabaseSnapshotsError,
+    GetDatabaseSnapshotsRestoreError, GetDatabaseStatusError,
+    GetDatabasesStatusError, GetObjectsChunkedError,
+    GetObjectsChunkedOpenError, GetObjectsDownloadError, GetObjectsError,
+    GetObjectsInfoError, GetS3CredentialsError, GetServiceStatusError,
+    GetSharesError, GetUsersMeError, GetUsersSnapshotsError,
+    GetWorkspaceError, GetWorkspaceMembersCodeError, GetWorkspacesError,
+    PatchAppFileError, PatchDatabaseError, PatchObjectsChunkedError,
+    PatchObjectsError, PatchWorkspaceMembersError, PatchWorkspacesError,
+    PostAppCommitError, PostAppDeployGithubAppError,
+    PostAppDeployWebhookError, PostAppEnvsError, PostAppNetworkCustomError,
+    PostAppNetworkPurgeCacheError, PostAppRestartError, PostAppSnapshotsError,
+    PostAppSnapshotsRestoreError, PostAppStartError, PostAppStopError,
+    PostAppsError, PostDatabaseCredentialsResetError,
+    PostDatabaseSnapshotsError, PostDatabaseSnapshotsRestoreError,
+    PostDatabaseStartError, PostDatabaseStopError, PostDatabasesError,
+    PostObjectsChunkedError, PostObjectsCopyError, PostObjectsError,
+    PostSharesError, PostUploadTokensError, PostWorkspaceApplicationsError,
+    PostWorkspaceDatabasesError, PostWorkspaceMembersError,
+    PostWorkspacesError, PutAccountSettingsError, PutAppEnvsError,
+    PutAppFileError, PutObjectsChunkedError, RedefineCredentialError,
+    UploadLargeError,
 };
 
 mod sealed {
@@ -41,6 +105,11 @@ pub trait ServiceErrorCode:
     /// The enum's name, for contract test reports.
     #[doc(hidden)]
     const NAME: &'static str;
+
+    /// The wire codes of the enum's variants, `Unknown` aside. Empty for
+    /// the domain enums.
+    #[doc(hidden)]
+    const CODES: &'static [&'static str];
 
     /// Parses a raw wire code (e.g. `"APP_NOT_FOUND"`) into this enum.
     ///
@@ -125,14 +194,15 @@ pub enum ApiError<C = ErrorCode> {
     },
 }
 
-/// An error that can occur during [`AppResource::commit`](crate::resources::AppResource::commit).
+/// An error that can occur during
+/// [`AppResource::commit`](crate::resources::AppResource::commit).
 ///
 /// Committing a file requires building a multipart HTTP request, which may
 /// fail for reasons beyond an API error. This enum wraps both cases.
 #[derive(Debug)]
 pub enum CommitError {
     /// An API-level or transport-level error occurred.
-    Api(ApiError<UploadErrorCode>),
+    Api(ApiError<PostAppCommitError>),
     /// An I/O error occurred while reading the bytes to be committed.
     #[deprecated(
         since = "0.6.0",
@@ -214,6 +284,20 @@ impl<C: ServiceErrorCode> ApiError<C> {
     }
 }
 
+impl<C: ServiceErrorCode> ApiError<C> {
+    /// The same error with its code read as `D`, for a method that combines
+    /// routes and answers with their union.
+    pub(crate) fn recode<D: ServiceErrorCode>(self) -> ApiError<D> {
+        match self {
+            ApiError::Transport(e) => ApiError::Transport(e),
+            ApiError::Service { code } => ApiError::Service {
+                code: D::from_wire(code.erase().as_str().to_owned()),
+            },
+            ApiError::Http { status, body } => ApiError::Http { status, body },
+        }
+    }
+}
+
 impl ApiError<ErrorCode> {
     /// Same as the domain-scoped `is_retryable`, for the type-erased
     /// error.
@@ -269,7 +353,7 @@ mod tests {
 
     use super::{
         ApiError, AppErrorCode, BlobErrorCode, CommitError, EnvErrorCode,
-        ErrorCode, UploadErrorCode,
+        ErrorCode, PostAppCommitError, UploadErrorCode,
     };
 
     #[tokio::test]
@@ -346,10 +430,10 @@ mod tests {
     #[test]
     fn commit_error_retries_and_shows_the_api_error() {
         let busy = CommitError::Api(ApiError::Service {
-            code: UploadErrorCode::UploadBusy,
+            code: PostAppCommitError::UploadBusy,
         });
         let invalid = CommitError::Api(ApiError::Service {
-            code: UploadErrorCode::InvalidPath,
+            code: PostAppCommitError::InvalidPath,
         });
         assert!(busy.is_retryable());
         assert!(!invalid.is_retryable());

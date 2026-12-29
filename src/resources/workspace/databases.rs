@@ -3,7 +3,9 @@ use crate::http::{
         Ids,
         databases::{DeleteWorkspaceDatabases, PostWorkspaceDatabases},
     },
-    errors::{ApiError, WorkspaceErrorCode},
+    errors::{
+        ApiError, DeleteWorkspaceDatabasesError, PostWorkspaceDatabasesError,
+    },
 };
 
 use super::WorkspaceResource;
@@ -21,7 +23,7 @@ impl WorkspaceResource {
     pub async fn add_database(
         &self,
         database_id: &str,
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceDatabasesError>> {
         self.share_databases(Ids::One(database_id)).await
     }
 
@@ -39,14 +41,14 @@ impl WorkspaceResource {
     pub async fn add_databases(
         &self,
         database_ids: &[&str],
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceDatabasesError>> {
         self.share_databases(Ids::Many(database_ids)).await
     }
 
     async fn share_databases(
         &self,
         databases: Ids<'_>,
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceDatabasesError>> {
         self.client
             .send(PostWorkspaceDatabases {
                 workspace_id: &self.id,
@@ -68,7 +70,7 @@ impl WorkspaceResource {
     pub async fn remove_database(
         &self,
         database_id: &str,
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteWorkspaceDatabasesError>> {
         self.client
             .send(DeleteWorkspaceDatabases {
                 workspace_id: &self.id,

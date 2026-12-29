@@ -6,7 +6,11 @@ use crate::{
             PostAppDeployGithubApp, PostAppDeployWebhook,
             PostAppDeployWebhookRemove,
         },
-        errors::{ApiError, DeployErrorCode},
+        errors::{
+            ApiError, DeleteAppDeployGithubAppError,
+            GetAppCurrentDeploymentError, GetAppDeploymentsError,
+            PostAppDeployGithubAppError, PostAppDeployWebhookError,
+        },
     },
     types::{Deploy, DeployIntegration, LinkedRepository},
 };
@@ -26,7 +30,7 @@ impl AppResource {
     )]
     pub async fn current_deploy(
         &self,
-    ) -> Result<Deploy, ApiError<DeployErrorCode>> {
+    ) -> Result<Deploy, ApiError<GetAppCurrentDeploymentError>> {
         self.client
             .send(GetAppCurrentDeployment { app_id: &self.id })
             .await
@@ -41,7 +45,8 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn deploy_integration(
         &self,
-    ) -> Result<DeployIntegration, ApiError<DeployErrorCode>> {
+    ) -> Result<DeployIntegration, ApiError<GetAppCurrentDeploymentError>>
+    {
         self.client
             .send(GetAppDeployIntegration { app_id: &self.id })
             .await
@@ -56,7 +61,7 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn list_deploys(
         &self,
-    ) -> Result<Vec<Deploy>, ApiError<DeployErrorCode>> {
+    ) -> Result<Vec<Deploy>, ApiError<GetAppDeploymentsError>> {
         let history = self
             .client
             .send(GetAppDeployments { app_id: &self.id })
@@ -77,13 +82,13 @@ impl AppResource {
     /// # Errors
     ///
     /// Returns [`ApiError::Service`] with
-    /// [`DeployErrorCode::InvalidAccessToken`] if the token is rejected, or
-    /// [`ApiError::Transport`] if the request fails or the reply does not
-    /// decode.
+    /// [`PostAppDeployWebhookError::InvalidAccessToken`] if the token is
+    /// rejected, or [`ApiError::Transport`] if the request fails or the reply
+    /// does not decode.
     pub async fn set_webhook_integration(
         &self,
         access_token: String,
-    ) -> Result<String, ApiError<DeployErrorCode>> {
+    ) -> Result<String, ApiError<PostAppDeployWebhookError>> {
         if access_token == "@" {
             self.client
                 .send(PostAppDeployWebhookRemove { app_id: &self.id })
@@ -109,7 +114,7 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn remove_webhook_integration(
         &self,
-    ) -> Result<bool, ApiError<DeployErrorCode>> {
+    ) -> Result<bool, ApiError<PostAppDeployWebhookError>> {
         self.set_webhook_integration("@".to_owned())
             .await
             .map(|_| true)
@@ -128,14 +133,14 @@ impl AppResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with, for example,
-    /// [`DeployErrorCode::GithubNotConnected`],
-    /// [`DeployErrorCode::RepositoryNotAvailable`] or
-    /// [`DeployErrorCode::RepositoryBranchAlreadyConfigured`].
+    /// [`PostAppDeployGithubAppError::GithubNotConnected`],
+    /// [`PostAppDeployGithubAppError::RepositoryNotAvailable`] or
+    /// [`PostAppDeployGithubAppError::RepositoryBranchAlreadyConfigured`].
     pub async fn link_github_app(
         &self,
         repository: &str,
         branch: &str,
-    ) -> Result<LinkedRepository, ApiError<DeployErrorCode>> {
+    ) -> Result<LinkedRepository, ApiError<PostAppDeployGithubAppError>> {
         let linked = self
             .client
             .send(PostAppDeployGithubApp {
@@ -154,10 +159,11 @@ impl AppResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`DeployErrorCode::GitNotConfigured`] when there is no link.
+    /// [`DeleteAppDeployGithubAppError::GitNotConfigured`] when there is no
+    /// link.
     pub async fn unlink_github_app(
         &self,
-    ) -> Result<bool, ApiError<DeployErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteAppDeployGithubAppError>> {
         self.client
             .send(DeleteAppDeployGithubApp { app_id: &self.id })
             .await

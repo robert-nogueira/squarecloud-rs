@@ -4,7 +4,11 @@ use crate::{
             DeleteShares, GetAccountSettings, GetS3Credentials, GetShares,
             PostShares, PostUploadTokens, PutAccountSettings,
         },
-        errors::{ApiError, BlobErrorCode},
+        errors::{
+            ApiError, DeleteSharesError, GetAccountSettingsError,
+            GetS3CredentialsError, GetSharesError, PostSharesError,
+            PostUploadTokensError, PutAccountSettingsError,
+        },
     },
     types::{
         BlobPrefixRule, BlobRule, BlobS3Credentials, BlobShare, BlobShareInfo,
@@ -24,7 +28,7 @@ impl BlobResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn rules(
         &self,
-    ) -> Result<Vec<BlobPrefixRule>, ApiError<BlobErrorCode>> {
+    ) -> Result<Vec<BlobPrefixRule>, ApiError<GetAccountSettingsError>> {
         let reply = self.client.send(GetAccountSettings).await?;
         Ok(reply.rules)
     }
@@ -40,13 +44,13 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::DuplicateRulePrefix`] or
-    /// [`BlobErrorCode::UpgradeRequired`] when the plan allows fewer rules
-    /// or not one of their options.
+    /// [`PutAccountSettingsError::DuplicateRulePrefix`] or
+    /// [`PutAccountSettingsError::UpgradeRequired`] when the plan allows fewer
+    /// rules or not one of their options.
     pub async fn set_rules(
         &self,
         rules: &[BlobRule],
-    ) -> Result<Vec<BlobPrefixRule>, ApiError<BlobErrorCode>> {
+    ) -> Result<Vec<BlobPrefixRule>, ApiError<PutAccountSettingsError>> {
         let reply = self.client.send(PutAccountSettings { rules }).await?;
         Ok(reply.rules)
     }
@@ -59,12 +63,12 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::InvalidExpiresIn`] or
-    /// [`BlobErrorCode::UploadTokenTooLarge`].
+    /// [`PostUploadTokensError::InvalidExpiresIn`] or
+    /// [`PostUploadTokensError::UploadTokenTooLarge`].
     pub async fn create_upload_token(
         &self,
         token: BlobUploadToken,
-    ) -> Result<BlobUploadTokenCreated, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobUploadTokenCreated, ApiError<PostUploadTokensError>> {
         self.client.send(PostUploadTokens { token: &token }).await
     }
 
@@ -76,15 +80,15 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::ObjectNotFound`],
-    /// [`BlobErrorCode::TooManyShares`] (1000 active links) or
-    /// [`BlobErrorCode::UpgradeRequired`] for a password outside Pro and
+    /// [`PostSharesError::ObjectNotFound`],
+    /// [`PostSharesError::TooManyShares`] (1000 active links) or
+    /// [`PostSharesError::UpgradeRequired`] for a password outside Pro and
     /// Enterprise.
     pub async fn create_share(
         &self,
         object: &str,
         options: BlobShareOptions,
-    ) -> Result<BlobShare, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobShare, ApiError<PostSharesError>> {
         self.client
             .send(PostShares {
                 object,
@@ -101,7 +105,7 @@ impl BlobResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn shares(
         &self,
-    ) -> Result<Vec<BlobShareInfo>, ApiError<BlobErrorCode>> {
+    ) -> Result<Vec<BlobShareInfo>, ApiError<GetSharesError>> {
         let reply = self.client.send(GetShares).await?;
         Ok(reply.shares)
     }
@@ -113,12 +117,12 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`BlobErrorCode::ShareNotFound`] when the link expired or was already
-    /// revoked.
+    /// [`DeleteSharesError::ShareNotFound`] when the link expired or was
+    /// already revoked.
     pub async fn revoke_share(
         &self,
         id: &str,
-    ) -> Result<bool, ApiError<BlobErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteSharesError>> {
         self.client.send(DeleteShares { id }).await.map(|_| true)
     }
 
@@ -129,12 +133,12 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::MissingScope`] when the key has neither `blob:read`
-    /// nor `blob:write`, or [`BlobErrorCode::RateLimited`] past 10 requests
-    /// an hour.
+    /// [`GetS3CredentialsError::MissingScope`] when the key has neither
+    /// `blob:read` nor `blob:write`, or [`GetS3CredentialsError::RateLimited`]
+    /// past 10 requests an hour.
     pub async fn s3_credentials(
         &self,
-    ) -> Result<BlobS3Credentials, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobS3Credentials, ApiError<GetS3CredentialsError>> {
         self.client.send(GetS3Credentials).await
     }
 }

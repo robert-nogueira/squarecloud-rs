@@ -2,7 +2,12 @@ use reqwest::Method;
 use serde_json::json;
 
 use crate::{
-    errors::NetworkErrorCode,
+    errors::{
+        GetAppNetworkAnalyticsError, GetAppNetworkDnsError,
+        GetAppNetworkErrorsError, GetAppNetworkLogsError,
+        GetAppNetworkOutboundError, GetAppNetworkPerformanceError,
+        PostAppNetworkCustomError, PostAppNetworkPurgeCacheError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -55,7 +60,7 @@ pub(crate) struct GetAppNetworkDns<'a> {
 
 impl Endpoint for GetAppNetworkDns<'_> {
     type Data = Vec<DnsRecord>;
-    type Error = NetworkErrorCode;
+    type Error = GetAppNetworkDnsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/network/dns";
 
@@ -74,7 +79,7 @@ pub(crate) struct GetAppNetworkAnalytics<'a> {
 
 impl Endpoint for GetAppNetworkAnalytics<'_> {
     type Data = Analytics;
-    type Error = NetworkErrorCode;
+    type Error = GetAppNetworkAnalyticsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/network/analytics";
 
@@ -101,7 +106,7 @@ pub(crate) struct PostAppNetworkCustom<'a> {
 
 impl Endpoint for PostAppNetworkCustom<'_> {
     type Data = NoData;
-    type Error = NetworkErrorCode;
+    type Error = PostAppNetworkCustomError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/network/custom";
 
@@ -120,7 +125,7 @@ pub(crate) struct PostAppNetworkPurgeCache<'a> {
 
 impl Endpoint for PostAppNetworkPurgeCache<'_> {
     type Data = NoData;
-    type Error = NetworkErrorCode;
+    type Error = PostAppNetworkPurgeCacheError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/network/purge_cache";
 
@@ -135,7 +140,7 @@ pub(crate) struct GetAppNetworkOutbound<'a> {
 
 impl Endpoint for GetAppNetworkOutbound<'_> {
     type Data = OutboundConnections;
-    type Error = NetworkErrorCode;
+    type Error = GetAppNetworkOutboundError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/network/outbound";
 
@@ -152,7 +157,7 @@ pub(crate) struct GetAppNetworkLogs<'a> {
 
 impl Endpoint for GetAppNetworkLogs<'_> {
     type Data = Vec<NetworkLogEntry>;
-    type Error = NetworkErrorCode;
+    type Error = GetAppNetworkLogsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/network/logs";
 
@@ -174,7 +179,7 @@ pub(crate) struct GetAppNetworkErrors<'a> {
 
 impl Endpoint for GetAppNetworkErrors<'_> {
     type Data = NetworkErrors;
-    type Error = NetworkErrorCode;
+    type Error = GetAppNetworkErrorsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/network/errors";
 
@@ -200,7 +205,7 @@ pub(crate) struct GetAppNetworkPerformance<'a> {
 
 impl Endpoint for GetAppNetworkPerformance<'_> {
     type Data = NetworkPerformance;
-    type Error = NetworkErrorCode;
+    type Error = GetAppNetworkPerformanceError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/network/performance";
 

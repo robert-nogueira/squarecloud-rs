@@ -12,7 +12,13 @@ use reqwest::{
 };
 
 use crate::{
-    errors::{AppErrorCode, NetworkErrorCode, UploadErrorCode},
+    errors::{
+        DeleteAppError, GetAppError, GetAppLogsError, GetAppMetricsError,
+        GetAppRealtimeError, GetAppStatusError, GetAppsDomainsError,
+        GetAppsLoadBalancersError, GetAppsStatusError, PostAppCommitError,
+        PostAppRestartError, PostAppStartError, PostAppStopError,
+        PostAppsError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -100,7 +106,7 @@ pub(crate) struct PostApps {
 
 impl Endpoint for PostApps {
     type Data = UploadedApp;
-    type Error = UploadErrorCode;
+    type Error = PostAppsError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps";
 
@@ -119,7 +125,7 @@ pub(crate) struct GetAppsStatus<'a> {
 
 impl Endpoint for GetAppsStatus<'_> {
     type Data = Vec<RuntimeStatsListItem>;
-    type Error = AppErrorCode;
+    type Error = GetAppsStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/status";
 
@@ -139,7 +145,7 @@ pub(crate) struct GetAppsDomains;
 
 impl Endpoint for GetAppsDomains {
     type Data = Vec<AppDomain>;
-    type Error = NetworkErrorCode;
+    type Error = GetAppsDomainsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/domains";
 
@@ -152,7 +158,7 @@ pub(crate) struct GetAppsLoadBalancers;
 
 impl Endpoint for GetAppsLoadBalancers {
     type Data = LoadBalancers;
-    type Error = NetworkErrorCode;
+    type Error = GetAppsLoadBalancersError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/load-balancers";
 
@@ -167,7 +173,7 @@ pub(crate) struct GetApp<'a> {
 
 impl Endpoint for GetApp<'_> {
     type Data = AppInfo;
-    type Error = AppErrorCode;
+    type Error = GetAppError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}";
 
@@ -182,7 +188,7 @@ pub(crate) struct DeleteApp<'a> {
 
 impl Endpoint for DeleteApp<'_> {
     type Data = NoData;
-    type Error = AppErrorCode;
+    type Error = DeleteAppError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/apps/{app_id}";
 
@@ -197,7 +203,7 @@ pub(crate) struct GetAppStatus<'a> {
 
 impl Endpoint for GetAppStatus<'_> {
     type Data = RuntimeStats;
-    type Error = AppErrorCode;
+    type Error = GetAppStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/status";
 
@@ -213,7 +219,7 @@ pub(crate) struct GetAppStatusRaw<'a> {
 
 impl Endpoint for GetAppStatusRaw<'_> {
     type Data = RuntimeStatsRaw;
-    type Error = AppErrorCode;
+    type Error = GetAppStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/status";
 
@@ -232,7 +238,7 @@ pub(crate) struct GetAppLogs<'a> {
 
 impl Endpoint for GetAppLogs<'_> {
     type Data = AppLogs;
-    type Error = AppErrorCode;
+    type Error = GetAppLogsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/logs";
 
@@ -248,7 +254,7 @@ pub(crate) struct GetAppMetrics<'a> {
 
 impl Endpoint for GetAppMetrics<'_> {
     type Data = Vec<AppMetrics>;
-    type Error = AppErrorCode;
+    type Error = GetAppMetricsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/metrics";
 
@@ -272,7 +278,7 @@ pub(crate) struct GetAppRealtime<'a> {
 
 impl Endpoint for GetAppRealtime<'_> {
     type Data = NoData;
-    type Error = AppErrorCode;
+    type Error = GetAppRealtimeError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/realtime";
 
@@ -287,7 +293,7 @@ pub(crate) struct PostAppStart<'a> {
 
 impl Endpoint for PostAppStart<'_> {
     type Data = NoData;
-    type Error = AppErrorCode;
+    type Error = PostAppStartError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/start";
 
@@ -302,7 +308,7 @@ pub(crate) struct PostAppRestart<'a> {
 
 impl Endpoint for PostAppRestart<'_> {
     type Data = NoData;
-    type Error = AppErrorCode;
+    type Error = PostAppRestartError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/restart";
 
@@ -317,7 +323,7 @@ pub(crate) struct PostAppStop<'a> {
 
 impl Endpoint for PostAppStop<'_> {
     type Data = NoData;
-    type Error = AppErrorCode;
+    type Error = PostAppStopError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/stop";
 
@@ -335,7 +341,7 @@ pub(crate) struct PostAppCommit<'a> {
 
 impl Endpoint for PostAppCommit<'_> {
     type Data = NoData;
-    type Error = UploadErrorCode;
+    type Error = PostAppCommitError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/commit";
 

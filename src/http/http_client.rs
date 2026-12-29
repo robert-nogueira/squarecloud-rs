@@ -19,9 +19,11 @@ use super::{
         workspaces::{GetWorkspaces, PostWorkspaces},
     },
     errors::{
-        AccountErrorCode, ApiError, AppErrorCode, DatabaseErrorCode,
-        NetworkErrorCode, ServiceErrorCode, ServiceStatusErrorCode,
-        SnapshotErrorCode, UploadErrorCode, WorkspaceErrorCode,
+        ApiError, GetAppsDomainsError, GetAppsLoadBalancersError,
+        GetAppsStatusError, GetDatabasesStatusError, GetServiceStatusError,
+        GetUsersMeError, GetUsersSnapshotsError, GetWorkspacesError,
+        PostAppsError, PostDatabasesError, PostWorkspacesError,
+        ServiceErrorCode,
     },
 };
 use crate::{
@@ -278,8 +280,9 @@ mod tests {
 /// ```
 #[derive(Clone)]
 pub struct Client {
-    /// Base URL for all API requests. Defaults to `https://api.squarecloud.app/v2`.
-    /// Override this field to point the client at a different endpoint.
+    /// Base URL for all API requests. Defaults to
+    /// `https://api.squarecloud.app/v2`. Override this field to point the
+    /// client at a different endpoint.
     pub base_url: String,
     /// Base URL for the Blob Storage API. Defaults to
     /// `https://blob.squarecloud.app/v1`. Override to redirect blob calls to a
@@ -402,13 +405,13 @@ impl Client {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`ServiceStatusErrorCode::InternalServerError`] if the platform cannot
+    /// [`GetServiceStatusError::InternalServerError`] if the platform cannot
     /// report its own status. Unlike every other endpoint, the success payload
     /// here is not wrapped in the standard envelope, so the two shapes are
     /// told apart by the error envelope's `code` field.
     pub async fn service_status(
         &self,
-    ) -> Result<ServiceStatus, ApiError<ServiceStatusErrorCode>> {
+    ) -> Result<ServiceStatus, ApiError<GetServiceStatusError>> {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Reply {
@@ -422,7 +425,7 @@ impl Client {
         match reply {
             Reply::Ok(status) => Ok(status),
             Reply::Error { code } => Err(ApiError::Service {
-                code: ServiceStatusErrorCode::from_wire(code),
+                code: GetServiceStatusError::from_wire(code),
             }),
         }
     }
@@ -432,9 +435,10 @@ impl Client {
     /// # Errors
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
-    /// not decode, or [`ApiError::Service`] if the token is invalid
-    /// ([`AccountErrorCode::InvalidAccessToken`]).
-    pub async fn me(&self) -> Result<AccountInfo, ApiError<AccountErrorCode>> {
+    /// not decode, or [`ApiError::Service`] if the key is not valid
+    /// ([`GetUsersMeError::AccessDenied`], or
+    /// [`GetUsersMeError::InvalidAccessToken`] from older clusters).
+    pub async fn me(&self) -> Result<AccountInfo, ApiError<GetUsersMeError>> {
         self.send(GetUsersMe).await
     }
 
@@ -447,24 +451,24 @@ impl Client {
     /// # Errors
     ///
     /// Returns [`ApiError::Service`] with codes such as
-    /// [`UploadErrorCode::InvalidFile`], [`UploadErrorCode::InvalidFilename`]
-    /// or [`UploadErrorCode::InvalidContentType`] if the archive is
-    /// malformed, [`UploadErrorCode::InsufficientMemory`] if the account's
+    /// [`PostAppsError::InvalidFile`], [`PostAppsError::InvalidFilename`]
+    /// or [`PostAppsError::InvalidContentType`] if the archive is
+    /// malformed, [`PostAppsError::InsufficientMemory`] if the account's
     /// memory quota does not cover the app, or
-    /// [`UploadErrorCode::FileTooLarge`] past the 100 MB limit. Returns
+    /// [`PostAppsError::FileTooLarge`] past the 100 MB limit. Returns
     /// [`ApiError::Transport`] if the request fails or the reply does not
     /// decode.
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
-    /// [`UploadErrorCode::UploadBusy`] (too many uploads are being
-    /// processed), [`UploadErrorCode::ClusterMaintenanceTryLater`],
-    /// [`UploadErrorCode::KeepCalm`], [`UploadErrorCode::RateLimited`] and
-    /// [`UploadErrorCode::DatabaseUnavailable`]. The validation codes and
-    /// [`UploadErrorCode::UploadFailed`] are not classified as retryable.
+    /// [`PostAppsError::UploadBusy`] (too many uploads are being
+    /// processed), [`PostAppsError::ClusterMaintenanceTryLater`],
+    /// [`PostAppsError::KeepCalm`], [`PostAppsError::RateLimited`] and
+    /// [`PostAppsError::DatabaseUnavailable`]. The validation codes and
+    /// [`PostAppsError::UploadFailed`] are not classified as retryable.
     pub async fn upload_app(
         &self,
         bytes: impl Into<Cow<'static, [u8]>>,
-    ) -> Result<UploadedApp, ApiError<UploadErrorCode>> {
+    ) -> Result<UploadedApp, ApiError<PostAppsError>> {
         self.send(PostApps {
             bytes: bytes.into(),
         })
@@ -484,17 +488,17 @@ impl Client {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn all_domains(
         &self,
-    ) -> Result<Vec<AppDomain>, ApiError<NetworkErrorCode>> {
+    ) -> Result<Vec<AppDomain>, ApiError<GetAppsDomainsError>> {
         self.send(GetAppsDomains).await
     }
 
     /// Returns the account's custom domains grouped by hostname, with the
     /// applications serving each one.
     ///
-    /// A group with two or more applications is an active load balancer.
-    /// The returned [`LoadBalancers::limit`] is the plan's cap on
-    /// applications sharing one domain (2 on Standard, 5 on Pro, 10 on
-    /// Enterprise); check it before attaching another application with
+    /// A group with two or more applications is an active load balancer. The
+    /// returned [`LoadBalancers::limit`] is the plan's cap on applications
+    /// sharing one domain (2 on Standard, 5 on Pro, 10 on Enterprise); check
+    /// it before attaching another application with
     /// [`set_custom_domain`](crate::resources::AppResource::set_custom_domain).
     /// Rate limited to 20 requests per 60 seconds per user.
     ///
@@ -504,7 +508,7 @@ impl Client {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn load_balancers(
         &self,
-    ) -> Result<LoadBalancers, ApiError<NetworkErrorCode>> {
+    ) -> Result<LoadBalancers, ApiError<GetAppsLoadBalancersError>> {
         self.send(GetAppsLoadBalancers).await
     }
 
@@ -516,7 +520,7 @@ impl Client {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn all_apps_status(
         &self,
-    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<AppErrorCode>> {
+    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<GetAppsStatusError>> {
         self.send(GetAppsStatus { workspace_id: None }).await
     }
 
@@ -535,12 +539,13 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Returns [`ApiError::Service`] with [`DatabaseErrorCode::InvalidMemory`]
-    /// or [`DatabaseErrorCode::InsufficientMemory`] if the memory allocation
-    /// is not permitted, [`DatabaseErrorCode::InvalidDatabaseVersion`] if
+    /// Returns [`ApiError::Service`] with
+    /// [`PostDatabasesError::InvalidMemory`] or
+    /// [`PostDatabasesError::InsufficientMemory`] if the memory allocation is
+    /// not permitted, [`PostDatabasesError::InvalidDatabaseVersion`] if
     /// `version` is not the current version or a prefix of it,
-    /// [`DatabaseErrorCode::InvalidDatabaseType`] or
-    /// [`DatabaseErrorCode::InvalidName`] for a bad type or name, or
+    /// [`PostDatabasesError::InvalidDatabaseType`] or
+    /// [`PostDatabasesError::InvalidName`] for a bad type or name, or
     /// [`ApiError::Transport`] if the request fails or the reply does not
     /// decode.
     pub async fn create_database(
@@ -549,7 +554,7 @@ impl Client {
         memory: u32,
         r#type: DatabaseType,
         version: String,
-    ) -> Result<Database, ApiError<DatabaseErrorCode>> {
+    ) -> Result<Database, ApiError<PostDatabasesError>> {
         self.send(PostDatabases {
             name,
             memory,
@@ -568,7 +573,8 @@ impl Client {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn all_database_status(
         &self,
-    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<DatabaseErrorCode>> {
+    ) -> Result<Vec<RuntimeStatsListItem>, ApiError<GetDatabasesStatusError>>
+    {
         self.send(GetDatabasesStatus { workspace_id: None }).await
     }
 
@@ -583,7 +589,7 @@ impl Client {
     pub async fn create_workspace(
         &self,
         name: String,
-    ) -> Result<NewWorkspace, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<NewWorkspace, ApiError<PostWorkspacesError>> {
         self.send(PostWorkspaces { name }).await
     }
 
@@ -601,7 +607,7 @@ impl Client {
     pub async fn all_snapshots(
         &self,
         scope: Option<SnapshotScope>,
-    ) -> Result<Vec<Snapshot>, ApiError<SnapshotErrorCode>> {
+    ) -> Result<Vec<Snapshot>, ApiError<GetUsersSnapshotsError>> {
         self.send(GetUsersSnapshots { scope }).await
     }
 
@@ -613,7 +619,7 @@ impl Client {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn all_workspaces(
         &self,
-    ) -> Result<Vec<WorkspaceInfo>, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<Vec<WorkspaceInfo>, ApiError<GetWorkspacesError>> {
         self.send(GetWorkspaces).await
     }
 }

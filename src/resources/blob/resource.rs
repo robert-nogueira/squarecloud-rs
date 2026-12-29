@@ -8,7 +8,11 @@ use crate::{
             GetObjectsByToken, GetObjectsDownload, GetObjectsInfo,
             PatchObjects, PostObjects, PostObjectsCopy,
         },
-        errors::{ApiError, BlobErrorCode},
+        errors::{
+            ApiError, DeleteObjectsError, GetAccountStatsError,
+            GetObjectsDownloadError, GetObjectsError, GetObjectsInfoError,
+            PatchObjectsError, PostObjectsCopyError, PostObjectsError,
+        },
     },
     types::{
         BlobCopied, BlobCopy, BlobDeleteResult, BlobDownloadLink,
@@ -47,7 +51,7 @@ impl BlobResource {
         file_name: &str,
         bytes: impl Into<Cow<'static, [u8]>>,
         options: crate::types::UploadOptions,
-    ) -> Result<BlobObject, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobObject, ApiError<PostObjectsError>> {
         self.upload_with(name, file_name, bytes, options.into())
             .await
     }
@@ -73,15 +77,15 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error (e.g.
-    /// [`BlobErrorCode::InvalidObjectName`] or
-    /// [`BlobErrorCode::BlockedFileType`] for executables).
+    /// [`PostObjectsError::InvalidObjectName`] or
+    /// [`PostObjectsError::BlockedFileType`] for executables).
     pub async fn upload_with(
         &self,
         name: &str,
         file_name: &str,
         bytes: impl Into<Cow<'static, [u8]>>,
         options: BlobUploadOptions,
-    ) -> Result<BlobObject, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobObject, ApiError<PostObjectsError>> {
         self.client
             .send(PostObjects {
                 name,
@@ -110,7 +114,7 @@ impl BlobResource {
         &self,
         prefix: Option<&str>,
         continuation_token: Option<&str>,
-    ) -> Result<BlobObjectList, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobObjectList, ApiError<GetObjectsError>> {
         self.client
             .send(GetObjectsByToken {
                 prefix,
@@ -125,13 +129,14 @@ impl BlobResource {
     ///
     /// # Errors
     ///
-    /// Returns [`ApiError::Service`] with [`BlobErrorCode::ObjectNotFound`] if
-    /// the key does not exist, or [`ApiError::Transport`] if the request fails
-    /// or the reply does not decode.
+    /// Returns [`ApiError::Service`] with
+    /// [`DeleteObjectsError::ObjectNotFound`] if the key does not exist, or
+    /// [`ApiError::Transport`] if the request fails or the reply does not
+    /// decode.
     pub async fn delete(
         &self,
         object: &str,
-    ) -> Result<bool, ApiError<BlobErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteObjectsError>> {
         self.client
             .send(DeleteObject { object })
             .await
@@ -145,12 +150,12 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error (e.g.
-    /// [`BlobErrorCode::InvalidContinuationToken`]: start again without a
+    /// [`GetObjectsError::InvalidContinuationToken`]: start again without a
     /// cursor).
     pub async fn list_with(
         &self,
         options: BlobListOptions,
-    ) -> Result<BlobObjectList, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobObjectList, ApiError<GetObjectsError>> {
         self.client.send(GetObjects { options: &options }).await
     }
 
@@ -164,13 +169,13 @@ impl BlobResource {
     /// # Errors
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
-    /// not decode, or [`ApiError::Service`] if an id is malformed or not
-    /// yours ([`BlobErrorCode::InvalidObject`], before anything is deleted)
-    /// or there are more than 100 ([`BlobErrorCode::TooManyObjects`]).
+    /// not decode, or [`ApiError::Service`] if an id is malformed or not yours
+    /// ([`DeleteObjectsError::InvalidObject`], before anything is deleted) or
+    /// there are more than 100 ([`DeleteObjectsError::TooManyObjects`]).
     pub async fn delete_many(
         &self,
         objects: &[&str],
-    ) -> Result<BlobDeleteResult, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobDeleteResult, ApiError<DeleteObjectsError>> {
         // The API counts a repeated id once, so a list that repeats one id
         // gets the single-id answer.
         let mut unique: Vec<&str> = Vec::with_capacity(objects.len());
@@ -189,7 +194,7 @@ impl BlobResource {
             }),
             (
                 Err(ApiError::Service {
-                    code: BlobErrorCode::ObjectNotFound,
+                    code: DeleteObjectsError::ObjectNotFound,
                 }),
                 [only],
             ) => Ok(BlobDeleteResult {
@@ -207,11 +212,11 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`BlobErrorCode::ObjectNotFound`] when it does not exist.
+    /// [`GetObjectsInfoError::ObjectNotFound`] when it does not exist.
     pub async fn info(
         &self,
         object: &str,
-    ) -> Result<BlobObjectInfo, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobObjectInfo, ApiError<GetObjectsInfoError>> {
         self.client.send(GetObjectsInfo { object }).await
     }
 
@@ -227,13 +232,13 @@ impl BlobResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] if the request as a whole is
     /// refused: an invalid id or value,
-    /// [`BlobErrorCode::NothingToUpdate`] or
-    /// [`BlobErrorCode::TooManyObjects`].
+    /// [`PatchObjectsError::NothingToUpdate`] or
+    /// [`PatchObjectsError::TooManyObjects`].
     pub async fn update(
         &self,
         objects: &[&str],
         update: BlobUpdate,
-    ) -> Result<Vec<BlobUpdateResult>, ApiError<BlobErrorCode>> {
+    ) -> Result<Vec<BlobUpdateResult>, ApiError<PatchObjectsError>> {
         let reply = self.client.send(PatchObjects { objects, update }).await?;
         Ok(reply.results)
     }
@@ -247,14 +252,14 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with, for example,
-    /// [`BlobErrorCode::ObjectNotFound`],
-    /// [`BlobErrorCode::ObjectAlreadyExists`] or
-    /// [`BlobErrorCode::SameObject`].
+    /// [`PostObjectsCopyError::ObjectNotFound`],
+    /// [`PostObjectsCopyError::ObjectAlreadyExists`] or
+    /// [`PostObjectsCopyError::SameObject`].
     pub async fn copy(
         &self,
         source: &str,
         to: BlobCopy,
-    ) -> Result<BlobCopied, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobCopied, ApiError<PostObjectsCopyError>> {
         self.client.send(PostObjectsCopy { source, to }).await
     }
 
@@ -271,13 +276,13 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with, for example,
-    /// [`BlobErrorCode::ObjectNotFound`] or
-    /// [`BlobErrorCode::InvalidDownloadExpires`].
+    /// [`GetObjectsDownloadError::ObjectNotFound`] or
+    /// [`GetObjectsDownloadError::InvalidDownloadExpires`].
     pub async fn download_url(
         &self,
         object: &str,
         options: BlobDownloadOptions,
-    ) -> Result<BlobDownloadLink, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobDownloadLink, ApiError<GetObjectsDownloadError>> {
         self.client
             .send(GetObjectsDownload {
                 object,
@@ -293,7 +298,9 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
-    pub async fn stats(&self) -> Result<BlobStats, ApiError<BlobErrorCode>> {
+    pub async fn stats(
+        &self,
+    ) -> Result<BlobStats, ApiError<GetAccountStatsError>> {
         self.client.send(GetAccountStats).await
     }
 }

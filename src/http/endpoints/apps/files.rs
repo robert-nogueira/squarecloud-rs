@@ -3,7 +3,10 @@ use reqwest::Method;
 use serde_json::json;
 
 use crate::{
-    errors::FileErrorCode,
+    errors::{
+        DeleteAppFileError, GetAppFileContentError, GetAppFilesError,
+        PatchAppFileError, PutAppFileError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -43,7 +46,7 @@ pub(crate) struct GetAppFileContent<'a> {
 
 impl Endpoint for GetAppFileContent<'_> {
     type Data = FileContent;
-    type Error = FileErrorCode;
+    type Error = GetAppFileContentError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/files/content";
 
@@ -66,7 +69,7 @@ pub(crate) struct GetAppFiles<'a> {
 
 impl Endpoint for GetAppFiles<'_> {
     type Data = Vec<FileInfo>;
-    type Error = FileErrorCode;
+    type Error = GetAppFilesError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/files";
 
@@ -93,7 +96,7 @@ pub(crate) struct PutAppFile<'a> {
 
 impl Endpoint for PutAppFile<'_> {
     type Data = NoData;
-    type Error = FileErrorCode;
+    type Error = PutAppFileError;
     const METHOD: Method = Method::PUT;
     const PATH: &'static str = "/apps/{app_id}/files";
 
@@ -125,7 +128,7 @@ pub(crate) struct PatchAppFile<'a> {
 
 impl Endpoint for PatchAppFile<'_> {
     type Data = NoData;
-    type Error = FileErrorCode;
+    type Error = PatchAppFileError;
     const METHOD: Method = Method::PATCH;
     const PATH: &'static str = "/apps/{app_id}/files";
 
@@ -145,7 +148,7 @@ pub(crate) struct DeleteAppFile<'a> {
 
 impl Endpoint for DeleteAppFile<'_> {
     type Data = NoData;
-    type Error = FileErrorCode;
+    type Error = DeleteAppFileError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/apps/{app_id}/files";
 

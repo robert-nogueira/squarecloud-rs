@@ -6,25 +6,6 @@
 //! [`ErrorCode`](crate::http::errors::ErrorCode). See
 //! [`ServiceErrorCode`](crate::http::errors::ServiceErrorCode).
 
-/// Implements the sealed [`ServiceErrorCode`](crate::http::errors::ServiceErrorCode)
-/// machinery plus the `enum == ErrorCode` comparison for a domain enum.
-macro_rules! impl_service_error_code {
-    ($ty:ty) => {
-        impl crate::http::errors::sealed::Sealed for $ty {}
-        impl crate::http::errors::ServiceErrorCode for $ty {
-            const NAME: &'static str = stringify!($ty);
-            fn is_unknown(&self) -> bool {
-                matches!(self, Self::Unknown(_))
-            }
-        }
-        impl PartialEq<crate::http::errors::ErrorCode> for $ty {
-            fn eq(&self, other: &crate::http::errors::ErrorCode) -> bool {
-                other == self
-            }
-        }
-    };
-}
-
 mod account;
 mod app;
 mod blob;

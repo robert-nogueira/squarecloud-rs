@@ -3,7 +3,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    errors::MemberErrorCode,
+    errors::{
+        DeleteWorkspaceMembersError, GetWorkspaceMembersCodeError,
+        PatchWorkspaceMembersError, PostWorkspaceMembersError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -39,7 +42,7 @@ pub(crate) struct GetWorkspaceMembersCode;
 
 impl Endpoint for GetWorkspaceMembersCode {
     type Data = InviteCode;
-    type Error = MemberErrorCode;
+    type Error = GetWorkspaceMembersCodeError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/workspaces/members/code";
 
@@ -59,7 +62,7 @@ pub(crate) struct PostWorkspaceMembers<'a> {
 
 impl Endpoint for PostWorkspaceMembers<'_> {
     type Data = NoData;
-    type Error = MemberErrorCode;
+    type Error = PostWorkspaceMembersError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/workspaces/members";
 
@@ -92,7 +95,7 @@ pub(crate) struct PatchWorkspaceMembers<'a> {
 
 impl Endpoint for PatchWorkspaceMembers<'_> {
     type Data = NoData;
-    type Error = MemberErrorCode;
+    type Error = PatchWorkspaceMembersError;
     const METHOD: Method = Method::PATCH;
     const PATH: &'static str = "/workspaces/members";
 
@@ -127,7 +130,7 @@ pub(crate) struct DeleteWorkspaceMembers<'a> {
 
 impl Endpoint for DeleteWorkspaceMembers<'_> {
     type Data = NoData;
-    type Error = MemberErrorCode;
+    type Error = DeleteWorkspaceMembersError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/workspaces/members";
 

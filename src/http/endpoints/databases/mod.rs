@@ -5,7 +5,11 @@ use reqwest::Method;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    errors::DatabaseErrorCode,
+    errors::{
+        DeleteDatabaseError, GetDatabaseError, GetDatabaseMetricsError,
+        GetDatabaseStatusError, GetDatabasesStatusError, PatchDatabaseError,
+        PostDatabaseStartError, PostDatabaseStopError, PostDatabasesError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -65,7 +69,7 @@ pub(crate) struct PostDatabases {
 
 impl Endpoint for PostDatabases {
     type Data = Database;
-    type Error = DatabaseErrorCode;
+    type Error = PostDatabasesError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/databases";
 
@@ -89,7 +93,7 @@ pub(crate) struct GetDatabasesStatus<'a> {
 
 impl Endpoint for GetDatabasesStatus<'_> {
     type Data = Vec<RuntimeStatsListItem>;
-    type Error = DatabaseErrorCode;
+    type Error = GetDatabasesStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/databases/status";
 
@@ -111,7 +115,7 @@ pub(crate) struct GetDatabase<'a> {
 
 impl Endpoint for GetDatabase<'_> {
     type Data = DatabaseInfo;
-    type Error = DatabaseErrorCode;
+    type Error = GetDatabaseError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/databases/{database_id}";
 
@@ -129,7 +133,7 @@ pub(crate) struct PatchDatabase<'a> {
 
 impl Endpoint for PatchDatabase<'_> {
     type Data = NoData;
-    type Error = DatabaseErrorCode;
+    type Error = PatchDatabaseError;
     const METHOD: Method = Method::PATCH;
     const PATH: &'static str = "/databases/{database_id}";
 
@@ -155,7 +159,7 @@ pub(crate) struct DeleteDatabase<'a> {
 
 impl Endpoint for DeleteDatabase<'_> {
     type Data = NoData;
-    type Error = DatabaseErrorCode;
+    type Error = DeleteDatabaseError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/databases/{database_id}";
 
@@ -170,7 +174,7 @@ pub(crate) struct PostDatabaseStart<'a> {
 
 impl Endpoint for PostDatabaseStart<'_> {
     type Data = NoData;
-    type Error = DatabaseErrorCode;
+    type Error = PostDatabaseStartError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/databases/{database_id}/start";
 
@@ -185,7 +189,7 @@ pub(crate) struct PostDatabaseStop<'a> {
 
 impl Endpoint for PostDatabaseStop<'_> {
     type Data = NoData;
-    type Error = DatabaseErrorCode;
+    type Error = PostDatabaseStopError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/databases/{database_id}/stop";
 
@@ -200,7 +204,7 @@ pub(crate) struct GetDatabaseStatus<'a> {
 
 impl Endpoint for GetDatabaseStatus<'_> {
     type Data = RuntimeStats;
-    type Error = DatabaseErrorCode;
+    type Error = GetDatabaseStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/databases/{database_id}/status";
 
@@ -216,7 +220,7 @@ pub(crate) struct GetDatabaseStatusRaw<'a> {
 
 impl Endpoint for GetDatabaseStatusRaw<'_> {
     type Data = RuntimeStatsRaw;
-    type Error = DatabaseErrorCode;
+    type Error = GetDatabaseStatusError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/databases/{database_id}/status";
 
@@ -236,7 +240,7 @@ pub(crate) struct GetDatabaseMetrics<'a> {
 
 impl Endpoint for GetDatabaseMetrics<'_> {
     type Data = Vec<DatabaseMetrics>;
-    type Error = DatabaseErrorCode;
+    type Error = GetDatabaseMetricsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/databases/{database_id}/metrics";
 

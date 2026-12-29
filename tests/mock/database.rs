@@ -1,6 +1,7 @@
 use jiff::Timestamp;
 use serde_json::json;
-use squarecloud::errors::{ApiError, DatabaseErrorCode, SnapshotErrorCode};
+use squarecloud::errors::{ApiError, SnapshotErrorCode};
+use squarecloud::errors::{PostDatabaseStartError, RedefineCredentialError};
 use squarecloud::types::{
     CredentialType, MetricsRange, RestoreState, SnapshotOrigin,
 };
@@ -249,7 +250,7 @@ async fn database_redefine_certificate_reports_failed_fetch_after_reset() {
         .await
     {
         Err(ApiError::Service {
-            code: DatabaseErrorCode::DatabaseNotRunning,
+            code: RedefineCredentialError::DatabaseNotRunning,
         }) => {}
         other => panic!("expected DatabaseNotRunning, got {other:?}"),
     }
@@ -449,7 +450,7 @@ async fn database_start_already_started_returns_service_error() {
 
     match client.database("db-123").start().await {
         Err(ApiError::Service {
-            code: DatabaseErrorCode::ContainerAlreadyStarted,
+            code: PostDatabaseStartError::ContainerAlreadyStarted,
         }) => {}
         other => {
             panic!("expected ContainerAlreadyStarted, got {other:?}")

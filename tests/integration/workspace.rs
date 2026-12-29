@@ -1,4 +1,5 @@
-use squarecloud::{ApiError, errors::WorkspaceErrorCode};
+use squarecloud::ApiError;
+use squarecloud::errors::PostWorkspacesError;
 
 #[tokio::test]
 async fn create_workspace_and_delete() {
@@ -12,8 +13,8 @@ async fn create_workspace_and_delete() {
         Ok(ws) => ws,
         Err(ApiError::Service {
             code:
-                code @ (WorkspaceErrorCode::WorkspaceLimitReached
-                | WorkspaceErrorCode::UpgradeRequired),
+                code @ (PostWorkspacesError::WorkspaceLimitReached
+                | PostWorkspacesError::UpgradeRequired),
         }) => {
             eprintln!("create_workspace skipped: {code:?}");
             return;

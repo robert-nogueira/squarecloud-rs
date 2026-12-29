@@ -6,7 +6,11 @@ use crate::{
             GetDatabaseStatus, GetDatabaseStatusRaw, PatchDatabase,
             PostDatabaseStart, PostDatabaseStop,
         },
-        errors::{ApiError, DatabaseErrorCode},
+        errors::{
+            ApiError, DeleteDatabaseError, GetDatabaseError,
+            GetDatabaseMetricsError, GetDatabaseStatusError,
+            PatchDatabaseError, PostDatabaseStartError, PostDatabaseStopError,
+        },
     },
     types::{
         DatabaseInfo, DatabaseMetrics, MetricsRange, RuntimeStats,
@@ -58,7 +62,7 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn info(
         &self,
-    ) -> Result<DatabaseInfo, ApiError<DatabaseErrorCode>> {
+    ) -> Result<DatabaseInfo, ApiError<GetDatabaseError>> {
         self.client
             .send(GetDatabase {
                 database_id: &self.id,
@@ -74,7 +78,9 @@ impl DatabaseResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
-    pub async fn start(&self) -> Result<bool, ApiError<DatabaseErrorCode>> {
+    pub async fn start(
+        &self,
+    ) -> Result<bool, ApiError<PostDatabaseStartError>> {
         self.client
             .send(PostDatabaseStart {
                 database_id: &self.id,
@@ -91,7 +97,7 @@ impl DatabaseResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
-    pub async fn stop(&self) -> Result<bool, ApiError<DatabaseErrorCode>> {
+    pub async fn stop(&self) -> Result<bool, ApiError<PostDatabaseStopError>> {
         self.client
             .send(PostDatabaseStop {
                 database_id: &self.id,
@@ -109,7 +115,7 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn status(
         &self,
-    ) -> Result<RuntimeStats, ApiError<DatabaseErrorCode>> {
+    ) -> Result<RuntimeStats, ApiError<GetDatabaseStatusError>> {
         self.client
             .send(GetDatabaseStatus {
                 database_id: &self.id,
@@ -126,7 +132,7 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn status_raw(
         &self,
-    ) -> Result<RuntimeStatsRaw, ApiError<DatabaseErrorCode>> {
+    ) -> Result<RuntimeStatsRaw, ApiError<GetDatabaseStatusError>> {
         self.client
             .send(GetDatabaseStatusRaw {
                 database_id: &self.id,
@@ -145,7 +151,7 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn metrics(
         &self,
-    ) -> Result<Vec<DatabaseMetrics>, ApiError<DatabaseErrorCode>> {
+    ) -> Result<Vec<DatabaseMetrics>, ApiError<GetDatabaseMetricsError>> {
         self.client
             .send(GetDatabaseMetrics {
                 database_id: &self.id,
@@ -168,7 +174,7 @@ impl DatabaseResource {
     pub async fn metrics_range(
         &self,
         range: MetricsRange,
-    ) -> Result<Vec<DatabaseMetrics>, ApiError<DatabaseErrorCode>> {
+    ) -> Result<Vec<DatabaseMetrics>, ApiError<GetDatabaseMetricsError>> {
         self.client
             .send(GetDatabaseMetrics {
                 database_id: &self.id,
@@ -185,15 +191,16 @@ impl DatabaseResource {
     ///
     /// # Errors
     ///
-    /// Returns [`ApiError::Service`] with [`DatabaseErrorCode::InvalidMemory`]
-    /// or [`DatabaseErrorCode::InsufficientMemory`] if the new memory value is
-    /// not permitted, or [`ApiError::Transport`] if the request fails or the
-    /// reply does not decode.
+    /// Returns [`ApiError::Service`] with
+    /// [`PatchDatabaseError::InvalidMemory`] or
+    /// [`PatchDatabaseError::InsufficientMemory`] if the new memory value is
+    /// not permitted, or [`ApiError::Transport`] if the request fails or the reply
+    /// does not decode.
     pub async fn edit(
         &self,
         name: Option<&str>,
         ram: Option<u32>,
-    ) -> Result<bool, ApiError<DatabaseErrorCode>> {
+    ) -> Result<bool, ApiError<PatchDatabaseError>> {
         if name.is_none() && ram.is_none() {
             return Ok(false);
         }
@@ -215,7 +222,7 @@ impl DatabaseResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
-    pub async fn delete(&self) -> Result<bool, ApiError<DatabaseErrorCode>> {
+    pub async fn delete(&self) -> Result<bool, ApiError<DeleteDatabaseError>> {
         self.client
             .send(DeleteDatabase {
                 database_id: &self.id,

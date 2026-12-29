@@ -1,4 +1,8 @@
 use serde_json::json;
+use squarecloud::errors::{
+    DeleteObjectsError, DeleteSharesError, PostObjectsCopyError,
+    PostSharesError, PutAccountSettingsError, UploadLargeError,
+};
 use squarecloud::{
     ApiError, ServiceErrorCode,
     errors::BlobErrorCode,
@@ -221,7 +225,7 @@ async fn blob_delete_object_not_found_returns_error() {
         matches!(
             err,
             squarecloud::ApiError::Service {
-                code: BlobErrorCode::ObjectNotFound
+                code: DeleteObjectsError::ObjectNotFound
             }
         ),
         "unexpected error: {err:?}"
@@ -506,7 +510,7 @@ async fn blob_delete_many_with_one_id_fills_the_result() {
     // Any other error still fails the call.
     match blob.delete_many(&["bad"]).await {
         Err(ApiError::Service {
-            code: BlobErrorCode::InvalidObject,
+            code: DeleteObjectsError::InvalidObject,
         }) => {}
         other => panic!("expected InvalidObject, got {other:?}"),
     }
@@ -692,7 +696,7 @@ async fn blob_copy_sends_only_the_name_by_default() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::ObjectAlreadyExists,
+            code: PostObjectsCopyError::ObjectAlreadyExists,
         }) => {}
         other => panic!("expected ObjectAlreadyExists, got {other:?}"),
     }
@@ -1053,7 +1057,7 @@ async fn blob_upload_large_aborts_when_a_part_fails() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::UploadFailed,
+            code: UploadLargeError::UploadFailed,
         }) => {}
         other => panic!("expected UploadFailed, got {other:?}"),
     }
@@ -1133,7 +1137,7 @@ async fn blob_upload_large_does_not_retry_a_lasting_part_error() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::ChunkTooLarge,
+            code: UploadLargeError::ChunkTooLarge,
         }) => {}
         other => panic!("expected ChunkTooLarge, got {other:?}"),
     }
@@ -1170,7 +1174,7 @@ async fn blob_upload_large_keeps_the_upload_open_when_completing_fails() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::StorageQuotaExceeded,
+            code: UploadLargeError::StorageQuotaExceeded,
         }) => {}
         other => panic!("expected StorageQuotaExceeded, got {other:?}"),
     }
@@ -1330,7 +1334,7 @@ async fn blob_upload_large_refuses_bytes_over_the_limit_before_sending() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::FileTooLarge,
+            code: UploadLargeError::FileTooLarge,
         }) => {}
         other => panic!("expected FileTooLarge, got {other:?}"),
     }
@@ -1375,7 +1379,7 @@ async fn blob_upload_large_reports_upload_not_found_when_the_object_is_missing()
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::UploadNotFound,
+            code: UploadLargeError::UploadNotFound,
         }) => {}
         other => panic!("expected UploadNotFound, got {other:?}"),
     }
@@ -1448,7 +1452,7 @@ async fn blob_upload_large_refuses_small_input_without_opening() {
             .await
         {
             Err(ApiError::Service {
-                code: BlobErrorCode::FileTooSmall,
+                code: UploadLargeError::FileTooSmall,
             }) => {}
             other => panic!("expected FileTooSmall, got {other:?}"),
         }
@@ -1572,7 +1576,7 @@ async fn blob_upload_large_does_not_take_an_older_object_for_this_upload() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::UploadNotFound,
+            code: UploadLargeError::UploadNotFound,
         }) => {}
         other => panic!("expected UploadNotFound, got {other:?}"),
     }
@@ -1635,7 +1639,7 @@ async fn blob_upload_large_keeps_the_upload_when_storage_stays_down() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::PrivateStorageUnavailable,
+            code: UploadLargeError::PrivateStorageUnavailable,
         }) => {}
         other => panic!("expected PrivateStorageUnavailable, got {other:?}"),
     }
@@ -1698,7 +1702,7 @@ async fn blob_upload_large_does_not_take_an_older_object_of_the_same_size() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::UploadNotFound,
+            code: UploadLargeError::UploadNotFound,
         }) => {}
         other => panic!("expected UploadNotFound, got {other:?}"),
     }
@@ -1837,7 +1841,7 @@ async fn blob_set_rules_maps_upgrade_required() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::UpgradeRequired,
+            code: PutAccountSettingsError::UpgradeRequired,
         }) => {}
         other => panic!("expected UpgradeRequired, got {other:?}"),
     }
@@ -1986,7 +1990,7 @@ async fn blob_create_share_with_defaults_sends_only_the_object() {
         .await
     {
         Err(ApiError::Service {
-            code: BlobErrorCode::TooManyShares,
+            code: PostSharesError::TooManyShares,
         }) => {}
         other => panic!("expected TooManyShares, got {other:?}"),
     }
@@ -2034,7 +2038,7 @@ async fn blob_shares_lists_and_revokes() {
     assert!(blob.revoke_share("q8Zr").await.expect("revoke"));
     match blob.revoke_share("gone").await {
         Err(ApiError::Service {
-            code: BlobErrorCode::ShareNotFound,
+            code: DeleteSharesError::ShareNotFound,
         }) => {}
         other => panic!("expected ShareNotFound, got {other:?}"),
     }

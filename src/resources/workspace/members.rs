@@ -7,7 +7,11 @@ use crate::{
             DeleteWorkspaceMembers, GetWorkspaceMembersCode,
             PatchWorkspaceMembers, PostWorkspaceMembers,
         },
-        errors::{ApiError, MemberErrorCode},
+        errors::{
+            ApiError, DeleteWorkspaceMembersError,
+            GetWorkspaceMembersCodeError, PatchWorkspaceMembersError,
+            PostWorkspaceMembersError,
+        },
     },
     types::{MemberGroup, MemberUpdate},
 };
@@ -31,7 +35,7 @@ impl WorkspaceResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn get_invite_code(
         &self,
-    ) -> Result<String, ApiError<MemberErrorCode>> {
+    ) -> Result<String, ApiError<GetWorkspaceMembersCodeError>> {
         let invite = self.client.send(GetWorkspaceMembersCode).await?;
         Ok(invite.code)
     }
@@ -53,7 +57,7 @@ impl WorkspaceResource {
         &self,
         code: &str,
         group: &str,
-    ) -> Result<bool, ApiError<MemberErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceMembersError>> {
         self.client
             .send(PostWorkspaceMembers {
                 workspace_id: &self.id,
@@ -79,7 +83,7 @@ impl WorkspaceResource {
         code: &str,
         group: MemberGroup,
         expires_at: impl Into<Timestamp>,
-    ) -> Result<bool, ApiError<MemberErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceMembersError>> {
         self.client
             .send(PostWorkspaceMembers {
                 workspace_id: &self.id,
@@ -108,7 +112,7 @@ impl WorkspaceResource {
         &self,
         member_id: &str,
         update: MemberUpdate,
-    ) -> Result<bool, ApiError<MemberErrorCode>> {
+    ) -> Result<bool, ApiError<PatchWorkspaceMembersError>> {
         self.client
             .send(PatchWorkspaceMembers {
                 workspace_id: &self.id,
@@ -133,7 +137,7 @@ impl WorkspaceResource {
     pub async fn remove_member(
         &self,
         member_id: &str,
-    ) -> Result<bool, ApiError<MemberErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteWorkspaceMembersError>> {
         self.client
             .send(DeleteWorkspaceMembers {
                 workspace_id: &self.id,
@@ -158,7 +162,7 @@ impl WorkspaceResource {
         &self,
         member_id: &str,
         group: &str,
-    ) -> Result<bool, ApiError<MemberErrorCode>> {
+    ) -> Result<bool, ApiError<PatchWorkspaceMembersError>> {
         self.client
             .send(PatchWorkspaceMembers {
                 workspace_id: &self.id,

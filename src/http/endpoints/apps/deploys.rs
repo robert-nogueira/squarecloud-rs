@@ -3,7 +3,11 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
-    errors::DeployErrorCode,
+    errors::{
+        DeleteAppDeployGithubAppError, GetAppCurrentDeploymentError,
+        GetAppDeploymentsError, PostAppDeployGithubAppError,
+        PostAppDeployWebhookError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -41,7 +45,7 @@ pub(crate) struct GetAppDeployments<'a> {
 
 impl Endpoint for GetAppDeployments<'_> {
     type Data = DeployHistory;
-    type Error = DeployErrorCode;
+    type Error = GetAppDeploymentsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/deployments";
 
@@ -56,7 +60,7 @@ pub(crate) struct GetAppCurrentDeployment<'a> {
 
 impl Endpoint for GetAppCurrentDeployment<'_> {
     type Data = Deploy;
-    type Error = DeployErrorCode;
+    type Error = GetAppCurrentDeploymentError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/deployments/current";
 
@@ -72,7 +76,7 @@ pub(crate) struct GetAppDeployIntegration<'a> {
 
 impl Endpoint for GetAppDeployIntegration<'_> {
     type Data = DeployIntegration;
-    type Error = DeployErrorCode;
+    type Error = GetAppCurrentDeploymentError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/apps/{app_id}/deployments/current";
 
@@ -93,7 +97,7 @@ pub(crate) struct PostAppDeployWebhook<'a> {
 
 impl Endpoint for PostAppDeployWebhook<'_> {
     type Data = Webhook;
-    type Error = DeployErrorCode;
+    type Error = PostAppDeployWebhookError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/deploy/webhook";
 
@@ -114,7 +118,7 @@ pub(crate) struct PostAppDeployWebhookRemove<'a> {
 
 impl Endpoint for PostAppDeployWebhookRemove<'_> {
     type Data = NoData;
-    type Error = DeployErrorCode;
+    type Error = PostAppDeployWebhookError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/deploy/webhook";
 
@@ -140,7 +144,7 @@ pub(crate) struct PostAppDeployGithubApp<'a> {
 
 impl Endpoint for PostAppDeployGithubApp<'_> {
     type Data = Linked;
-    type Error = DeployErrorCode;
+    type Error = PostAppDeployGithubAppError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/apps/{app_id}/deploy/github-app";
 
@@ -162,7 +166,7 @@ pub(crate) struct DeleteAppDeployGithubApp<'a> {
 
 impl Endpoint for DeleteAppDeployGithubApp<'_> {
     type Data = NoData;
-    type Error = DeployErrorCode;
+    type Error = DeleteAppDeployGithubAppError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/apps/{app_id}/deploy/github-app";
 

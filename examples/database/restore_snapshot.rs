@@ -1,5 +1,6 @@
 use squarecloud::{
-    ApiError, Client, errors::SnapshotErrorCode, types::RestoreState,
+    ApiError, Client, errors::PostDatabaseSnapshotsRestoreError,
+    types::RestoreState,
 };
 
 #[tokio::main]
@@ -20,7 +21,7 @@ async fn main() {
         Ok(_) => println!("Restore finished"),
         // Large snapshots keep restoring in the background.
         Err(ApiError::Service {
-            code: SnapshotErrorCode::SnapshotRestoreProcessing,
+            code: PostDatabaseSnapshotsRestoreError::SnapshotRestoreProcessing,
         }) => {
             let status = db.restore_status().await.unwrap();
             if status.state == RestoreState::Running {

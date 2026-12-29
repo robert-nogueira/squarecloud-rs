@@ -6,6 +6,7 @@ mod app;
 mod blob;
 mod client;
 mod database;
+mod route_errors;
 mod workspace;
 
 pub async fn mock_client() -> (Client, MockServer) {

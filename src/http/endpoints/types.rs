@@ -95,12 +95,15 @@ pub struct EndpointSpec {
     /// Path template relative to the API base URL (crate parameter style,
     /// e.g. `/apps/{app_id}/envs`).
     pub path: &'static str,
-    /// Name of the domain error-code enum this route's methods return.
+    /// Name of the error-code enum the route answers with.
     pub domain: &'static str,
     /// Returns `true` when the given wire code is catalogued in this
     /// route's domain enum (see
     /// [`code_is_known`](crate::errors::code_is_known)).
     pub known_code: fn(&str) -> bool,
+    /// The wire codes the route's error enum lists, compared with the
+    /// codes the spec documents for the route.
+    pub codes: &'static [&'static str],
 }
 
 #[cfg(feature = "__test-utils")]
@@ -112,6 +115,7 @@ impl EndpointSpec {
             path: E::PATH,
             domain: <E::Error as ServiceErrorCode>::NAME,
             known_code: crate::errors::code_is_known::<E::Error>,
+            codes: <E::Error as ServiceErrorCode>::CODES,
         }
     }
 }
@@ -146,7 +150,7 @@ mod tests {
     use reqwest::Method;
 
     use super::{Endpoint, url_of};
-    use crate::errors::AppErrorCode;
+    use crate::errors::GetAppError;
 
     struct Sample {
         query: Vec<(&'static str, String)>,
@@ -154,7 +158,7 @@ mod tests {
 
     impl Endpoint for Sample {
         type Data = ();
-        type Error = AppErrorCode;
+        type Error = GetAppError;
         const METHOD: Method = Method::GET;
         const PATH: &'static str = "/apps/{app_id}/files/{name}";
 

@@ -5,7 +5,10 @@ use crate::http::{
             DeleteWorkspaceApplications, PostWorkspaceApplications,
         },
     },
-    errors::{ApiError, WorkspaceErrorCode},
+    errors::{
+        ApiError, DeleteWorkspaceApplicationsError,
+        PostWorkspaceApplicationsError,
+    },
 };
 
 use super::WorkspaceResource;
@@ -23,7 +26,7 @@ impl WorkspaceResource {
     pub async fn add_app(
         &self,
         app_id: &str,
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceApplicationsError>> {
         self.client
             .send(PostWorkspaceApplications {
                 workspace_id: &self.id,
@@ -47,7 +50,7 @@ impl WorkspaceResource {
     pub async fn add_apps(
         &self,
         app_ids: &[&str],
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<PostWorkspaceApplicationsError>> {
         self.client
             .send(PostWorkspaceApplications {
                 workspace_id: &self.id,
@@ -69,7 +72,7 @@ impl WorkspaceResource {
     pub async fn remove_app(
         &self,
         app_id: &str,
-    ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteWorkspaceApplicationsError>> {
         self.client
             .send(DeleteWorkspaceApplications {
                 workspace_id: &self.id,

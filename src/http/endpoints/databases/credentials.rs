@@ -3,7 +3,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
-    errors::DatabaseErrorCode,
+    errors::{GetDatabaseCertificateError, PostDatabaseCredentialsResetError},
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -39,7 +39,7 @@ pub(crate) struct GetDatabaseCertificate<'a> {
 
 impl Endpoint for GetDatabaseCertificate<'_> {
     type Data = Certificate;
-    type Error = DatabaseErrorCode;
+    type Error = GetDatabaseCertificateError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str =
         "/databases/{database_id}/credentials/certificate";
@@ -55,7 +55,7 @@ pub(crate) struct PostDatabaseCredentialsResetPassword<'a> {
 
 impl Endpoint for PostDatabaseCredentialsResetPassword<'_> {
     type Data = NewPassword;
-    type Error = DatabaseErrorCode;
+    type Error = PostDatabaseCredentialsResetError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/databases/{database_id}/credentials/reset";
 
@@ -76,7 +76,7 @@ pub(crate) struct PostDatabaseCredentialsResetCertificate<'a> {
 
 impl Endpoint for PostDatabaseCredentialsResetCertificate<'_> {
     type Data = NoData;
-    type Error = DatabaseErrorCode;
+    type Error = PostDatabaseCredentialsResetError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/databases/{database_id}/credentials/reset";
 

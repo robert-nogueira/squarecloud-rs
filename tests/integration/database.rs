@@ -1,6 +1,6 @@
+use squarecloud::errors::PostDatabaseSnapshotsRestoreError;
 use squarecloud::{
     ApiError,
-    errors::SnapshotErrorCode,
     types::{CredentialType, RestoreState},
 };
 
@@ -173,7 +173,7 @@ async fn y_database_snapshot_lifecycle() {
     {
         Ok(finished) => assert!(finished),
         Err(ApiError::Service {
-            code: SnapshotErrorCode::SnapshotRestoreProcessing,
+            code: PostDatabaseSnapshotsRestoreError::SnapshotRestoreProcessing,
         }) => {}
         Err(e) => panic!("restore_snapshot() failed: {e:?}"),
     }

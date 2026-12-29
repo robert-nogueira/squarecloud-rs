@@ -1,4 +1,7 @@
-use squarecloud::{ApiError, Client, errors::AppErrorCode};
+use squarecloud::{
+    ApiError, Client,
+    errors::{AppErrorCode, PostAppStartError},
+};
 
 async fn ensure_running(
     client: &Client,
@@ -23,11 +26,13 @@ async fn main() {
         Ok(_) => println!("app started"),
         Err(ApiError::Transport(e)) => eprintln!("request failed: {e}"),
         Err(ApiError::Service { code }) => match code {
-            AppErrorCode::AppNotFound => eprintln!("no such app: {app_id}"),
-            AppErrorCode::ContainerAlreadyStarted => {
+            PostAppStartError::AppNotFound => {
+                eprintln!("no such app: {app_id}")
+            }
+            PostAppStartError::ContainerAlreadyStarted => {
                 println!("already running")
             }
-            AppErrorCode::Unknown(raw) => {
+            PostAppStartError::Unknown(raw) => {
                 eprintln!("uncatalogued API code: {raw}")
             }
             other => eprintln!("start rejected: {other:?}"),

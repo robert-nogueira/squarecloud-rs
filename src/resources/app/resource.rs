@@ -11,7 +11,12 @@ use crate::{
             GetAppStatus, GetAppStatusRaw, PostAppCommit, PostAppRestart,
             PostAppStart, PostAppStop,
         },
-        errors::{ApiError, AppErrorCode, CommitError, ServiceErrorCode},
+        errors::{
+            ApiError, CommitError, DeleteAppError, GetAppError,
+            GetAppLogsError, GetAppMetricsError, GetAppRealtimeError,
+            GetAppStatusError, PostAppRestartError, PostAppStartError,
+            PostAppStopError, ServiceErrorCode,
+        },
     },
     resources::FileResource,
     types::{
@@ -23,13 +28,13 @@ use crate::{
 /// The stream returned by [`AppResource::realtime`].
 pub type RealtimeStream = futures_util::stream::BoxStream<
     'static,
-    Result<RealtimeEvent, ApiError<AppErrorCode>>,
+    Result<RealtimeEvent, ApiError<GetAppRealtimeError>>,
 >;
 
 /// A handle to a specific SquareCloud application.
 ///
-/// Obtain an `AppResource` by calling [`Client::app`] with the application
-/// ID, or via [`AppInfo::into_resource`](crate::types::AppInfo::into_resource).
+/// Obtain an `AppResource` by calling [`Client::app`] with the application ID,
+/// or via [`AppInfo::into_resource`](crate::types::AppInfo::into_resource).
 ///
 /// Methods are spread across multiple `impl` blocks in submodules:
 ///
@@ -75,8 +80,8 @@ impl AppResource {
     /// use squarecloud::{Client, RealtimeEvent};
     ///
     /// # #[tokio::main] async fn main() {
-    /// let client = Client::new(std::env::var("API_TOKEN").expect("set API_TOKEN"));
-    /// let mut stream = client.app("your-app-id").realtime();
+    /// let client = Client::new(std::env::var("API_TOKEN").expect("set
+    /// API_TOKEN")); let mut stream = client.app("your-app-id").realtime();
     /// while let Some(event) = stream.next().await {
     ///     match event.unwrap() {
     ///         RealtimeEvent::Log { stream, line } => {
@@ -94,19 +99,19 @@ impl AppResource {
     ///
     /// # Errors
     ///
-    /// Each item is `Result<RealtimeEvent, ApiError<AppErrorCode>>`. A
+    /// Each item is `Result<RealtimeEvent, ApiError<GetAppRealtimeError>>`. A
     /// transport failure mid-stream yields an `Err` and the stream
     /// terminates. The server can also send its own terminal error event
-    /// (e.g. [`AppErrorCode::ContainerNotFound`] if the application stops or
-    /// is deleted mid-stream), which surfaces the same way.
+    /// (e.g. [`GetAppRealtimeError::ContainerNotFound`] if the application
+    /// stops or is deleted mid-stream), which surfaces the same way.
     ///
     /// If the API refuses the connection, the stream yields a single
     /// [`ApiError::Service`] (for example
-    /// [`AppErrorCode::RealtimeMaxConnections`] or
-    /// [`AppErrorCode::RealtimeMaxConnectionsApp`] when too many streams are
-    /// open) and ends; a refusal without an API envelope yields
-    /// [`ApiError::Http`] with its status and body. An event the client
-    /// does not know, or a status frame that does not decode, arrives as
+    /// [`GetAppRealtimeError::RealtimeMaxConnections`] or
+    /// [`GetAppRealtimeError::RealtimeMaxConnectionsApp`] when too many
+    /// streams are open) and ends; a refusal without an API envelope yields
+    /// [`ApiError::Http`] with its status and body. An event the client does
+    /// not know, or a status frame that does not decode, arrives as
     /// [`RealtimeEvent::Unrecognized`] and the stream keeps running.
     pub fn realtime(&self) -> RealtimeStream {
         let client = self.client.clone();
@@ -211,9 +216,9 @@ impl AppResource {
                                 }
                             }
                             "error" => {
-                                yield Err(ApiError::Service {
-                                    code: AppErrorCode::from_wire(payload),
-                                });
+                                let code =
+                                    GetAppRealtimeError::from_wire(payload);
+                                yield Err(ApiError::Service { code });
                                 return;
                             }
                             "" | "system" => {
@@ -257,13 +262,13 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
-    /// [`AppErrorCode::RestoreInProgress`] (a snapshot restore is running,
-    /// and the lock can outlast `restore_status` reporting success),
-    /// [`AppErrorCode::KeepCalm`], [`AppErrorCode::RateLimited`] and
-    /// [`AppErrorCode::DatabaseUnavailable`]. [`AppErrorCode::ActionFailed`]
-    /// and the `Container*` codes describe the container's state and are
-    /// not classified as retryable.
-    pub async fn start(&self) -> Result<bool, ApiError<AppErrorCode>> {
+    /// [`PostAppStartError::RestoreInProgress`] (a snapshot restore is
+    /// running, and the lock can outlast `restore_status` reporting success),
+    /// [`PostAppStartError::KeepCalm`], [`PostAppStartError::RateLimited`] and
+    /// [`PostAppStartError::DatabaseUnavailable`].
+    /// [`PostAppStartError::ActionFailed`] and the `Container*` codes describe
+    /// the container's state and are not classified as retryable.
+    pub async fn start(&self) -> Result<bool, ApiError<PostAppStartError>> {
         self.client
             .send(PostAppStart { app_id: &self.id })
             .await
@@ -281,13 +286,15 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
-    /// [`AppErrorCode::RestoreInProgress`] (a snapshot restore is running,
-    /// and the lock can outlast `restore_status` reporting success),
-    /// [`AppErrorCode::KeepCalm`], [`AppErrorCode::RateLimited`] and
-    /// [`AppErrorCode::DatabaseUnavailable`]. [`AppErrorCode::ActionFailed`]
-    /// and the `Container*` codes describe the container's state and are
-    /// not classified as retryable.
-    pub async fn restart(&self) -> Result<bool, ApiError<AppErrorCode>> {
+    /// [`PostAppRestartError::RestoreInProgress`] (a snapshot restore is
+    /// running, and the lock can outlast `restore_status` reporting success),
+    /// [`PostAppRestartError::KeepCalm`], [`PostAppRestartError::RateLimited`]
+    /// and [`PostAppRestartError::DatabaseUnavailable`].
+    /// [`PostAppRestartError::ActionFailed`] and the `Container*` codes
+    /// describe the container's state and are not classified as retryable.
+    pub async fn restart(
+        &self,
+    ) -> Result<bool, ApiError<PostAppRestartError>> {
         self.client
             .send(PostAppRestart { app_id: &self.id })
             .await
@@ -304,13 +311,13 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
-    /// [`AppErrorCode::RestoreInProgress`] (a snapshot restore is running,
+    /// [`PostAppStopError::RestoreInProgress`] (a snapshot restore is running,
     /// and the lock can outlast `restore_status` reporting success),
-    /// [`AppErrorCode::KeepCalm`], [`AppErrorCode::RateLimited`] and
-    /// [`AppErrorCode::DatabaseUnavailable`]. [`AppErrorCode::ActionFailed`]
-    /// and the `Container*` codes describe the container's state and are
-    /// not classified as retryable.
-    pub async fn stop(&self) -> Result<bool, ApiError<AppErrorCode>> {
+    /// [`PostAppStopError::KeepCalm`], [`PostAppStopError::RateLimited`] and
+    /// [`PostAppStopError::DatabaseUnavailable`].
+    /// [`PostAppStopError::ActionFailed`] and the `Container*` codes describe
+    /// the container's state and are not classified as retryable.
+    pub async fn stop(&self) -> Result<bool, ApiError<PostAppStopError>> {
         self.client
             .send(PostAppStop { app_id: &self.id })
             .await
@@ -328,7 +335,7 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn status(
         &self,
-    ) -> Result<RuntimeStats, ApiError<AppErrorCode>> {
+    ) -> Result<RuntimeStats, ApiError<GetAppStatusError>> {
         self.client.send(GetAppStatus { app_id: &self.id }).await
     }
 
@@ -341,7 +348,7 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn status_raw(
         &self,
-    ) -> Result<RuntimeStatsRaw, ApiError<AppErrorCode>> {
+    ) -> Result<RuntimeStatsRaw, ApiError<GetAppStatusError>> {
         self.client.send(GetAppStatusRaw { app_id: &self.id }).await
     }
 
@@ -356,7 +363,7 @@ impl AppResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
-    pub async fn info(&self) -> Result<AppInfo, ApiError<AppErrorCode>> {
+    pub async fn info(&self) -> Result<AppInfo, ApiError<GetAppError>> {
         self.client.send(GetApp { app_id: &self.id }).await
     }
 
@@ -372,7 +379,7 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn metrics(
         &self,
-    ) -> Result<Vec<AppMetrics>, ApiError<AppErrorCode>> {
+    ) -> Result<Vec<AppMetrics>, ApiError<GetAppMetricsError>> {
         self.client
             .send(GetAppMetrics {
                 app_id: &self.id,
@@ -395,7 +402,7 @@ impl AppResource {
     pub async fn metrics_range(
         &self,
         range: MetricsRange,
-    ) -> Result<Vec<AppMetrics>, ApiError<AppErrorCode>> {
+    ) -> Result<Vec<AppMetrics>, ApiError<GetAppMetricsError>> {
         self.client
             .send(GetAppMetrics {
                 app_id: &self.id,
@@ -411,7 +418,7 @@ impl AppResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
-    pub async fn logs(&self) -> Result<String, ApiError<AppErrorCode>> {
+    pub async fn logs(&self) -> Result<String, ApiError<GetAppLogsError>> {
         let r: AppLogs =
             self.client.send(GetAppLogs { app_id: &self.id }).await?;
         Ok(r.logs)
@@ -436,7 +443,7 @@ impl AppResource {
     ///
     /// Inside [`CommitError::Api`], the codes safe to retry (checked with
     /// [`ApiError::is_retryable`] on the wrapped error) are the
-    /// [`UploadErrorCode`](crate::errors::UploadErrorCode) variants
+    /// [`PostAppCommitError`](crate::errors::PostAppCommitError) variants
     /// `UploadBusy`, `KeepCalm`, `RateLimited` and `DatabaseUnavailable`.
     pub async fn commit(
         &self,
@@ -457,13 +464,13 @@ impl AppResource {
     /// Returns [`CommitError::Api`] wrapping [`ApiError::Transport`] if the
     /// request cannot be built, fails or the reply does not decode, or
     /// [`CommitError::Api`] wrapping [`ApiError::Service`] with
-    /// [`UploadErrorCode::InvalidPath`](crate::errors::UploadErrorCode) if
+    /// [`InvalidPath`](crate::errors::PostAppCommitError::InvalidPath) if
     /// `path` contains traversal or shell metacharacters, or another code if
     /// the archive is rejected by the API.
     ///
     /// Inside [`CommitError::Api`], the codes safe to retry (checked with
     /// [`ApiError::is_retryable`] on the wrapped error) are the
-    /// [`UploadErrorCode`](crate::errors::UploadErrorCode) variants
+    /// [`PostAppCommitError`](crate::errors::PostAppCommitError) variants
     /// `UploadBusy`, `KeepCalm`, `RateLimited` and `DatabaseUnavailable`.
     pub async fn commit_to(
         &self,
@@ -491,12 +498,12 @@ impl AppResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     ///
     /// Safe to retry, checked with [`ApiError::is_retryable`]:
-    /// [`AppErrorCode::RestoreInProgress`] (a snapshot restore is running,
+    /// [`DeleteAppError::RestoreInProgress`] (a snapshot restore is running,
     /// and the lock can outlast `restore_status` reporting success),
-    /// [`AppErrorCode::KeepCalm`], [`AppErrorCode::RateLimited`] and
-    /// [`AppErrorCode::DatabaseUnavailable`]. [`AppErrorCode::DeleteFailed`]
-    /// is not classified as retryable.
-    pub async fn delete(&self) -> Result<bool, ApiError<AppErrorCode>> {
+    /// [`DeleteAppError::KeepCalm`], [`DeleteAppError::RateLimited`] and
+    /// [`DeleteAppError::DatabaseUnavailable`].
+    /// [`DeleteAppError::DeleteFailed`] is not classified as retryable.
+    pub async fn delete(&self) -> Result<bool, ApiError<DeleteAppError>> {
         self.client
             .send(DeleteApp { app_id: &self.id })
             .await

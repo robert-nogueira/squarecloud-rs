@@ -1,8 +1,10 @@
 use futures_util::StreamExt;
 use jiff::{SignedDuration, Timestamp};
+use squarecloud::errors::{
+    PostAppSnapshotsError, PostAppSnapshotsRestoreError,
+};
 use squarecloud::{
     ApiError,
-    errors::SnapshotErrorCode,
     types::{RealtimeEvent, RestoreState},
 };
 
@@ -363,7 +365,7 @@ async fn y_app_snapshot_lifecycle() {
     let snap = match app.create_snapshot().await {
         Ok(s) => s,
         Err(ApiError::Service {
-            code: SnapshotErrorCode::DailySnapshotsLimitReached,
+            code: PostAppSnapshotsError::DailySnapshotsLimitReached,
         }) => {
             eprintln!(
                 "Skipping y_app_snapshot_lifecycle: daily limit reached"
@@ -392,7 +394,7 @@ async fn y_app_snapshot_lifecycle() {
     {
         Ok(finished) => assert!(finished),
         Err(ApiError::Service {
-            code: SnapshotErrorCode::SnapshotRestoreProcessing,
+            code: PostAppSnapshotsRestoreError::SnapshotRestoreProcessing,
         }) => {}
         Err(e) => panic!("restore_snapshot() failed: {e:?}"),
     }

@@ -6,7 +6,10 @@ use reqwest::Method;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    errors::WorkspaceErrorCode,
+    errors::{
+        DeleteWorkspacesError, DeleteWorkspacesLeaveError, GetWorkspaceError,
+        GetWorkspacesError, PatchWorkspacesError, PostWorkspacesError,
+    },
     http::{
         NoData,
         endpoints::{Body, Endpoint},
@@ -69,7 +72,7 @@ pub(crate) struct GetWorkspaces;
 
 impl Endpoint for GetWorkspaces {
     type Data = Vec<WorkspaceInfo>;
-    type Error = WorkspaceErrorCode;
+    type Error = GetWorkspacesError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/workspaces";
 
@@ -84,7 +87,7 @@ pub(crate) struct PostWorkspaces {
 
 impl Endpoint for PostWorkspaces {
     type Data = NewWorkspace;
-    type Error = WorkspaceErrorCode;
+    type Error = PostWorkspacesError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/workspaces";
 
@@ -106,7 +109,7 @@ pub(crate) struct PatchWorkspaces<'a> {
 
 impl Endpoint for PatchWorkspaces<'_> {
     type Data = UpdatedWorkspace;
-    type Error = WorkspaceErrorCode;
+    type Error = PatchWorkspacesError;
     const METHOD: Method = Method::PATCH;
     const PATH: &'static str = "/workspaces";
 
@@ -137,7 +140,7 @@ pub(crate) struct DeleteWorkspaces<'a> {
 
 impl Endpoint for DeleteWorkspaces<'_> {
     type Data = NoData;
-    type Error = WorkspaceErrorCode;
+    type Error = DeleteWorkspacesError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/workspaces";
 
@@ -156,7 +159,7 @@ pub(crate) struct GetWorkspace<'a> {
 
 impl Endpoint for GetWorkspace<'_> {
     type Data = WorkspaceInfo;
-    type Error = WorkspaceErrorCode;
+    type Error = GetWorkspaceError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/workspaces/{workspace_id}";
 
@@ -171,7 +174,7 @@ pub(crate) struct DeleteWorkspacesLeave<'a> {
 
 impl Endpoint for DeleteWorkspacesLeave<'_> {
     type Data = NoData;
-    type Error = WorkspaceErrorCode;
+    type Error = DeleteWorkspacesLeaveError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/workspaces/leave";
 

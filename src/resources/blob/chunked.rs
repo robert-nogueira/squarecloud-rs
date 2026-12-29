@@ -8,7 +8,12 @@ use crate::{
             DeleteObjectsChunked, GetObjectsChunked, GetObjectsChunkedOpen,
             PatchObjectsChunked, PostObjectsChunked, PutObjectsChunked,
         },
-        errors::{ApiError, BlobErrorCode},
+        errors::{
+            ApiError, DeleteObjectsChunkedError, GetObjectsChunkedError,
+            GetObjectsChunkedOpenError, PatchObjectsChunkedError,
+            PostObjectsChunkedError, PutObjectsChunkedError, ServiceErrorCode,
+            UploadLargeError,
+        },
     },
     types::{
         BlobChunkLimits, BlobChunkPart, BlobChunkedStatus, BlobChunkedUpload,
@@ -66,14 +71,14 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::TooManyOpenUploads`] or
-    /// [`BlobErrorCode::StorageQuotaExceeded`].
+    /// [`PostObjectsChunkedError::TooManyOpenUploads`] or
+    /// [`PostObjectsChunkedError::StorageQuotaExceeded`].
     pub async fn start_chunked(
         &self,
         name: &str,
         file_name: &str,
         options: BlobUploadOptions,
-    ) -> Result<BlobChunkedUpload, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobChunkedUpload, ApiError<PostObjectsChunkedError>> {
         self.client
             .send(PostObjectsChunked {
                 name,
@@ -96,14 +101,14 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::UploadNotFound`] or
-    /// [`BlobErrorCode::TooManyConcurrentChunks`].
+    /// [`PutObjectsChunkedError::UploadNotFound`] or
+    /// [`PutObjectsChunkedError::TooManyConcurrentChunks`].
     pub async fn upload_part(
         &self,
         upload: &str,
         part: u32,
         bytes: impl Into<Cow<'static, [u8]>>,
-    ) -> Result<BlobChunkPart, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobChunkPart, ApiError<PutObjectsChunkedError>> {
         self.client
             .send(PutObjectsChunked {
                 upload,
@@ -120,12 +125,12 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`BlobErrorCode::UploadNotFound`] when the upload was completed,
-    /// aborted or expired.
+    /// [`GetObjectsChunkedError::UploadNotFound`] when the upload was
+    /// completed, aborted or expired.
     pub async fn chunked_status(
         &self,
         upload: &str,
-    ) -> Result<BlobChunkedStatus, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobChunkedStatus, ApiError<GetObjectsChunkedError>> {
         self.client.send(GetObjectsChunked { upload }).await
     }
 
@@ -140,13 +145,13 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error, such as
-    /// [`BlobErrorCode::NoChunksUploaded`],
-    /// [`BlobErrorCode::ChunkTooSmall`] or
-    /// [`BlobErrorCode::StorageQuotaExceeded`].
+    /// [`PatchObjectsChunkedError::NoChunksUploaded`],
+    /// [`PatchObjectsChunkedError::ChunkTooSmall`] or
+    /// [`PatchObjectsChunkedError::StorageQuotaExceeded`].
     pub async fn complete_chunked(
         &self,
         upload: &str,
-    ) -> Result<BlobCompletedUpload, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobCompletedUpload, ApiError<PatchObjectsChunkedError>> {
         self.client.send(PatchObjectsChunked { upload }).await
     }
 
@@ -158,12 +163,12 @@ impl BlobResource {
     ///
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] with
-    /// [`BlobErrorCode::InvalidUploadToken`] when the token is malformed or
-    /// not yours.
+    /// [`DeleteObjectsChunkedError::InvalidUploadToken`] when the token is
+    /// malformed or not yours.
     pub async fn abort_chunked(
         &self,
         upload: &str,
-    ) -> Result<bool, ApiError<BlobErrorCode>> {
+    ) -> Result<bool, ApiError<DeleteObjectsChunkedError>> {
         self.client
             .send(DeleteObjectsChunked { upload })
             .await
@@ -179,7 +184,8 @@ impl BlobResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn open_uploads(
         &self,
-    ) -> Result<Vec<BlobOpenUpload>, ApiError<BlobErrorCode>> {
+    ) -> Result<Vec<BlobOpenUpload>, ApiError<GetObjectsChunkedOpenError>>
+    {
         let open = self.client.send(GetObjectsChunkedOpen).await?;
         Ok(open.uploads)
     }
@@ -191,7 +197,7 @@ impl BlobResource {
     /// `name`, `file_name` and `options` work as in
     /// [`start_chunked`](Self::start_chunked). A part or the completion that
     /// fails for a passing reason (a rate limit, storage briefly
-    /// unavailable, [`BlobErrorCode::UploadFailed`], a network error) is
+    /// unavailable, [`UploadLargeError::UploadFailed`], a network error) is
     /// retried as `retry` says; resending a part replaces it, so this is
     /// safe.
     ///
@@ -213,10 +219,10 @@ impl BlobResource {
     ///
     /// Returns the last error of opening, sending a part or completing, as
     /// [`ApiError::Transport`], [`ApiError::Http`] or [`ApiError::Service`];
-    /// [`BlobErrorCode::FileTooSmall`] without opening an upload when
+    /// [`UploadLargeError::FileTooSmall`] without opening an upload when
     /// `bytes` has less than 512 bytes (use
     /// [`upload_with`](Self::upload_with) for those), and
-    /// [`BlobErrorCode::FileTooLarge`] when it is over the limit.
+    /// [`UploadLargeError::FileTooLarge`] when it is over the limit.
     pub async fn upload_large(
         &self,
         name: &str,
@@ -224,20 +230,23 @@ impl BlobResource {
         bytes: &[u8],
         options: BlobUploadOptions,
         retry: BlobRetry,
-    ) -> Result<BlobCompletedUpload, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobCompletedUpload, ApiError<UploadLargeError>> {
         if bytes.len() < MIN_OBJECT {
             return Err(ApiError::Service {
-                code: BlobErrorCode::FileTooSmall,
+                code: UploadLargeError::FileTooSmall,
             });
         }
         let opened_at = Timestamp::now();
-        let started = self.start_chunked(name, file_name, options).await?;
+        let started = self
+            .start_chunked(name, file_name, options)
+            .await
+            .map_err(ApiError::recode)?;
         let token = started.upload.as_str();
         let limits = started.chunk;
         if bytes.len() as u64 > limits.max_object_size {
             self.abort_quietly(token, retry).await;
             return Err(ApiError::Service {
-                code: BlobErrorCode::FileTooLarge,
+                code: UploadLargeError::FileTooLarge,
             });
         }
         let size = usize::try_from(part_size(bytes.len() as u64, limits))
@@ -279,12 +288,16 @@ impl BlobResource {
         started: &BlobChunkedUpload,
         expected: Expected,
         retry: BlobRetry,
-    ) -> Result<BlobCompletedUpload, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobCompletedUpload, ApiError<UploadLargeError>> {
         let mut attempt = 0;
         loop {
-            let e = match self.complete_chunked(&started.upload).await {
+            let completed = self
+                .complete_chunked(&started.upload)
+                .await
+                .map_err(ApiError::recode);
+            let e = match completed {
                 Err(ApiError::Service {
-                    code: BlobErrorCode::UploadNotFound,
+                    code: UploadLargeError::UploadNotFound,
                 }) if attempt > 0 => {
                     return self.read_back(started, expected, retry).await;
                 }
@@ -300,7 +313,7 @@ impl BlobResource {
                 with_retry(retry, || self.chunked_status(&started.upload))
                     .await;
             if let Err(ApiError::Service {
-                code: BlobErrorCode::UploadNotFound,
+                code: UploadLargeError::UploadNotFound,
             }) = status
             {
                 return self.read_back(started, expected, retry).await;
@@ -317,7 +330,7 @@ impl BlobResource {
         started: &BlobChunkedUpload,
         expected: Expected,
         retry: BlobRetry,
-    ) -> Result<BlobCompletedUpload, ApiError<BlobErrorCode>> {
+    ) -> Result<BlobCompletedUpload, ApiError<UploadLargeError>> {
         let stored = match with_retry(retry, || self.info(&started.id)).await {
             Ok(stored)
                 if stored.size == expected.size
@@ -327,10 +340,10 @@ impl BlobResource {
             }
             Ok(_)
             | Err(ApiError::Service {
-                code: BlobErrorCode::ObjectNotFound,
+                code: UploadLargeError::ObjectNotFound,
             }) => {
                 return Err(ApiError::Service {
-                    code: BlobErrorCode::UploadNotFound,
+                    code: UploadLargeError::UploadNotFound,
                 });
             }
             Err(e) => return Err(e),
@@ -348,17 +361,18 @@ impl BlobResource {
 
 /// Runs `step` until it succeeds, fails for a reason [`passes`] rejects,
 /// or `retry` runs out.
-async fn with_retry<T, F, Fut>(
+async fn with_retry<T, C, F, Fut>(
     retry: BlobRetry,
     mut step: F,
-) -> Result<T, ApiError<BlobErrorCode>>
+) -> Result<T, ApiError<UploadLargeError>>
 where
+    C: ServiceErrorCode,
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<T, ApiError<BlobErrorCode>>>,
+    Fut: Future<Output = Result<T, ApiError<C>>>,
 {
     let mut attempt = 0;
     loop {
-        match step().await {
+        match step().await.map_err(ApiError::recode) {
             Err(e) if attempt < retry.retries && passes(&e) => {
                 tokio::time::sleep(retry.wait(attempt)).await;
                 attempt += 1;
@@ -371,7 +385,7 @@ where
 /// Whether a failed step is worth sending again. Network errors and 5xx
 /// replies are: resending a part replaces it, a completion that already
 /// landed is read back, and aborting is idempotent.
-fn passes(e: &ApiError<BlobErrorCode>) -> bool {
+fn passes(e: &ApiError<UploadLargeError>) -> bool {
     matches!(
         e,
         ApiError::Transport(_)
@@ -380,7 +394,7 @@ fn passes(e: &ApiError<BlobErrorCode>) -> bool {
                 ..
             }
             | ApiError::Service {
-                code: BlobErrorCode::UploadFailed
+                code: UploadLargeError::UploadFailed
             }
     ) || e.is_retryable()
 }

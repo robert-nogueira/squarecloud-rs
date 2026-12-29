@@ -12,7 +12,16 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::{
-    errors::BlobErrorCode,
+    errors::{
+        DeleteObjectsChunkedError, DeleteObjectsError, DeleteSharesError,
+        GetAccountSettingsError, GetAccountStatsError, GetObjectsChunkedError,
+        GetObjectsChunkedOpenError, GetObjectsDownloadError, GetObjectsError,
+        GetObjectsInfoError, GetS3CredentialsError, GetSharesError,
+        PatchObjectsChunkedError, PatchObjectsError, PostObjectsChunkedError,
+        PostObjectsCopyError, PostObjectsError, PostSharesError,
+        PostUploadTokensError, PutAccountSettingsError,
+        PutObjectsChunkedError,
+    },
     http::{
         NoData,
         endpoints::{Base, Body, Endpoint},
@@ -59,7 +68,7 @@ pub(crate) struct PostObjects<'a> {
 
 impl Endpoint for PostObjects<'_> {
     type Data = BlobObject;
-    type Error = BlobErrorCode;
+    type Error = PostObjectsError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/objects";
 
@@ -91,7 +100,7 @@ pub(crate) struct GetObjects<'a> {
 
 impl Endpoint for GetObjects<'_> {
     type Data = BlobObjectList;
-    type Error = BlobErrorCode;
+    type Error = GetObjectsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/objects";
 
@@ -133,7 +142,7 @@ pub(crate) struct GetObjectsByToken<'a> {
 
 impl Endpoint for GetObjectsByToken<'_> {
     type Data = BlobObjectList;
-    type Error = BlobErrorCode;
+    type Error = GetObjectsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/objects";
 
@@ -163,7 +172,7 @@ pub(crate) struct DeleteObject<'a> {
 
 impl Endpoint for DeleteObject<'_> {
     type Data = NoData;
-    type Error = BlobErrorCode;
+    type Error = DeleteObjectsError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/objects";
 
@@ -187,7 +196,7 @@ pub(crate) struct DeleteObjects<'a> {
 
 impl Endpoint for DeleteObjects<'_> {
     type Data = Option<BlobDeleteResult>;
-    type Error = BlobErrorCode;
+    type Error = DeleteObjectsError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/objects";
 
@@ -210,7 +219,7 @@ pub(crate) struct GetObjectsInfo<'a> {
 
 impl Endpoint for GetObjectsInfo<'_> {
     type Data = BlobObjectInfo;
-    type Error = BlobErrorCode;
+    type Error = GetObjectsInfoError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/objects/info";
 
@@ -236,7 +245,7 @@ pub(crate) struct PatchObjects<'a> {
 
 impl Endpoint for PatchObjects<'_> {
     type Data = UpdateResults;
-    type Error = BlobErrorCode;
+    type Error = PatchObjectsError;
     const METHOD: Method = Method::PATCH;
     const PATH: &'static str = "/objects";
 
@@ -281,7 +290,7 @@ pub(crate) struct PostObjectsCopy<'a> {
 
 impl Endpoint for PostObjectsCopy<'_> {
     type Data = BlobCopied;
-    type Error = BlobErrorCode;
+    type Error = PostObjectsCopyError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/objects/copy";
 
@@ -332,7 +341,7 @@ pub(crate) struct GetObjectsDownload<'a> {
 
 impl Endpoint for GetObjectsDownload<'_> {
     type Data = BlobDownloadLink;
-    type Error = BlobErrorCode;
+    type Error = GetObjectsDownloadError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/objects/download";
 
@@ -367,7 +376,7 @@ pub(crate) struct GetAccountStats;
 
 impl Endpoint for GetAccountStats {
     type Data = BlobStats;
-    type Error = BlobErrorCode;
+    type Error = GetAccountStatsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/account/stats";
 
@@ -388,7 +397,7 @@ pub(crate) struct PostObjectsChunked<'a> {
 
 impl Endpoint for PostObjectsChunked<'_> {
     type Data = BlobChunkedUpload;
-    type Error = BlobErrorCode;
+    type Error = PostObjectsChunkedError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/objects/chunked";
 
@@ -418,7 +427,7 @@ pub(crate) struct PutObjectsChunked<'a> {
 
 impl Endpoint for PutObjectsChunked<'_> {
     type Data = BlobChunkPart;
-    type Error = BlobErrorCode;
+    type Error = PutObjectsChunkedError;
     const METHOD: Method = Method::PUT;
     const PATH: &'static str = "/objects/chunked";
 
@@ -451,7 +460,7 @@ pub(crate) struct GetObjectsChunked<'a> {
 
 impl Endpoint for GetObjectsChunked<'_> {
     type Data = BlobChunkedStatus;
-    type Error = BlobErrorCode;
+    type Error = GetObjectsChunkedError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/objects/chunked";
 
@@ -474,7 +483,7 @@ pub(crate) struct PatchObjectsChunked<'a> {
 
 impl Endpoint for PatchObjectsChunked<'_> {
     type Data = BlobCompletedUpload;
-    type Error = BlobErrorCode;
+    type Error = PatchObjectsChunkedError;
     const METHOD: Method = Method::PATCH;
     const PATH: &'static str = "/objects/chunked";
 
@@ -497,7 +506,7 @@ pub(crate) struct DeleteObjectsChunked<'a> {
 
 impl Endpoint for DeleteObjectsChunked<'_> {
     type Data = NoData;
-    type Error = BlobErrorCode;
+    type Error = DeleteObjectsChunkedError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/objects/chunked";
 
@@ -518,7 +527,7 @@ pub(crate) struct GetObjectsChunkedOpen;
 
 impl Endpoint for GetObjectsChunkedOpen {
     type Data = OpenUploads;
-    type Error = BlobErrorCode;
+    type Error = GetObjectsChunkedOpenError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/objects/chunked/open";
 
@@ -535,7 +544,7 @@ pub(crate) struct GetAccountSettings;
 
 impl Endpoint for GetAccountSettings {
     type Data = Rules;
-    type Error = BlobErrorCode;
+    type Error = GetAccountSettingsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/account/settings";
 
@@ -554,7 +563,7 @@ pub(crate) struct PutAccountSettings<'a> {
 
 impl Endpoint for PutAccountSettings<'_> {
     type Data = Rules;
-    type Error = BlobErrorCode;
+    type Error = PutAccountSettingsError;
     const METHOD: Method = Method::PUT;
     const PATH: &'static str = "/account/settings";
 
@@ -577,7 +586,7 @@ pub(crate) struct PostUploadTokens<'a> {
 
 impl Endpoint for PostUploadTokens<'_> {
     type Data = BlobUploadTokenCreated;
-    type Error = BlobErrorCode;
+    type Error = PostUploadTokensError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/upload-tokens";
 
@@ -602,7 +611,7 @@ pub(crate) struct PostShares<'a> {
 
 impl Endpoint for PostShares<'_> {
     type Data = BlobShare;
-    type Error = BlobErrorCode;
+    type Error = PostSharesError;
     const METHOD: Method = Method::POST;
     const PATH: &'static str = "/shares";
 
@@ -634,7 +643,7 @@ pub(crate) struct GetShares;
 
 impl Endpoint for GetShares {
     type Data = Shares;
-    type Error = BlobErrorCode;
+    type Error = GetSharesError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/shares";
 
@@ -653,7 +662,7 @@ pub(crate) struct DeleteShares<'a> {
 
 impl Endpoint for DeleteShares<'_> {
     type Data = NoData;
-    type Error = BlobErrorCode;
+    type Error = DeleteSharesError;
     const METHOD: Method = Method::DELETE;
     const PATH: &'static str = "/shares";
 
@@ -674,7 +683,7 @@ pub(crate) struct GetS3Credentials;
 
 impl Endpoint for GetS3Credentials {
     type Data = BlobS3Credentials;
-    type Error = BlobErrorCode;
+    type Error = GetS3CredentialsError;
     const METHOD: Method = Method::GET;
     const PATH: &'static str = "/s3/credentials";
 
