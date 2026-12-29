@@ -1,9 +1,11 @@
-use serde_json::{Map, Value};
-
 use crate::{
-    Endpoint,
     http::{
-        Client, NoData,
+        Client,
+        endpoints::databases::{
+            DeleteDatabase, GetDatabase, GetDatabaseMetrics,
+            GetDatabaseStatus, GetDatabaseStatusRaw, PatchDatabase,
+            PostDatabaseStart, PostDatabaseStop,
+        },
         errors::{ApiError, DatabaseErrorCode},
     },
     types::{
@@ -58,9 +60,10 @@ impl DatabaseResource {
         &self,
     ) -> Result<DatabaseInfo, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::database_info(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetDatabase {
+                database_id: &self.id,
+            })
+            .await
     }
 
     /// Starts the database instance.
@@ -73,9 +76,11 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn start(&self) -> Result<bool, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::start_database(&self.id))
-            .await?
-            .into_bool_result()
+            .send(PostDatabaseStart {
+                database_id: &self.id,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Stops the database instance.
@@ -88,9 +93,11 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn stop(&self) -> Result<bool, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::stop_database(&self.id))
-            .await?
-            .into_bool_result()
+            .send(PostDatabaseStop {
+                database_id: &self.id,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Returns the current runtime status of the database, including CPU and
@@ -104,9 +111,10 @@ impl DatabaseResource {
         &self,
     ) -> Result<RuntimeStats, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::database_status(&self.id, false))
-            .await?
-            .into_result_t()
+            .send(GetDatabaseStatus {
+                database_id: &self.id,
+            })
+            .await
     }
 
     /// Same as [`status`](DatabaseResource::status), with plain numbers
@@ -120,9 +128,10 @@ impl DatabaseResource {
         &self,
     ) -> Result<RuntimeStatsRaw, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::database_status(&self.id, true))
-            .await?
-            .into_result_t()
+            .send(GetDatabaseStatusRaw {
+                database_id: &self.id,
+            })
+            .await
     }
 
     /// Returns historical resource-usage metrics for the database.
@@ -138,9 +147,11 @@ impl DatabaseResource {
         &self,
     ) -> Result<Vec<DatabaseMetrics>, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::database_metrics(&self.id, None))
-            .await?
-            .into_result_t()
+            .send(GetDatabaseMetrics {
+                database_id: &self.id,
+                range: None,
+            })
+            .await
     }
 
     /// Returns resource-usage metrics over `range`.
@@ -159,12 +170,11 @@ impl DatabaseResource {
         range: MetricsRange,
     ) -> Result<Vec<DatabaseMetrics>, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::database_metrics(
-                &self.id,
-                Some(range),
-            ))
-            .await?
-            .into_result_t()
+            .send(GetDatabaseMetrics {
+                database_id: &self.id,
+                range: Some(range),
+            })
+            .await
     }
 
     /// Updates the database's display name and/or RAM allocation.
@@ -187,23 +197,14 @@ impl DatabaseResource {
         if name.is_none() && ram.is_none() {
             return Ok(false);
         }
-        let mut map = Map::new();
-        if let Some(name) = name {
-            map.insert("name".to_string(), Value::String(name.to_string()));
-        }
-        if let Some(ram) = ram {
-            map.insert("ram".to_string(), Value::Number(ram.into()));
-        }
-        let payload = Value::Object(map);
-        let endpoint = Endpoint::edit_database(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&payload)
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PatchDatabase {
+                database_id: &self.id,
+                name,
+                ram,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Permanently deletes the database and all its data.
@@ -216,8 +217,10 @@ impl DatabaseResource {
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn delete(&self) -> Result<bool, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::delete_database(&self.id))
-            .await?
-            .into_bool_result()
+            .send(DeleteDatabase {
+                database_id: &self.id,
+            })
+            .await
+            .map(|_| true)
     }
 }

@@ -1,19 +1,29 @@
-use super::Endpoint;
 use reqwest::Method;
+
+use crate::{
+    errors::ServiceStatusErrorCode, http::endpoints::Endpoint,
+    types::ServiceStatus,
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/service/status",
-    domain: "ServiceStatusErrorCode",
-    known_code:
-        crate::errors::code_is_known::<crate::errors::ServiceStatusErrorCode>,
-    }
+    EndpointSpec::of::<GetServiceStatus>()
 }
 
-impl Endpoint {
-    pub(crate) fn service_status() -> Endpoint {
-        Self::builder("/service/status", Method::GET).build()
+/// Answers the status itself, outside the standard envelope; read
+/// through [`Client::execute`](crate::Client).
+pub(crate) struct GetServiceStatus;
+
+impl Endpoint for GetServiceStatus {
+    type Data = ServiceStatus;
+    type Error = ServiceStatusErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/service/status";
+
+    fn path(&self) -> String {
+        "/service/status".to_owned()
     }
 }

@@ -1,10 +1,9 @@
-use serde::Deserialize;
-use serde_json::json;
-
 use crate::{
-    Endpoint,
     http::{
-        ApiResponse, NoData,
+        endpoints::databases::credentials::{
+            GetDatabaseCertificate, PostDatabaseCredentialsResetCertificate,
+            PostDatabaseCredentialsResetPassword,
+        },
         errors::{ApiError, DatabaseErrorCode},
     },
     types::CredentialType,
@@ -24,14 +23,13 @@ impl DatabaseResource {
     pub async fn certificate(
         &self,
     ) -> Result<String, ApiError<DatabaseErrorCode>> {
-        let endpoint = Endpoint::get_database_certificate(&self.id);
-        #[derive(Deserialize)]
-        struct Certificate {
-            certificate: String,
-        }
-        let response: ApiResponse<Certificate> =
-            self.client.request_endpoint(endpoint).await?;
-        Ok(response.into_result_t()?.certificate)
+        let reply = self
+            .client
+            .send(GetDatabaseCertificate {
+                database_id: &self.id,
+            })
+            .await?;
+        Ok(reply.certificate)
     }
 
     /// Rotates the specified credential and returns the new value.
@@ -54,26 +52,22 @@ impl DatabaseResource {
         &self,
         credential_type: CredentialType,
     ) -> Result<String, ApiError<DatabaseErrorCode>> {
-        let endpoint = Endpoint::redefine_database_credentials(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"reset": credential_type.as_str()}))
-            .build()?;
         match credential_type {
             CredentialType::Password => {
-                #[derive(Deserialize)]
-                struct NewPassword {
-                    password: String,
-                }
-                let response: ApiResponse<NewPassword> =
-                    self.client.execute_request(request).await?;
-                Ok(response.into_result_t()?.password)
+                let reply = self
+                    .client
+                    .send(PostDatabaseCredentialsResetPassword {
+                        database_id: &self.id,
+                    })
+                    .await?;
+                Ok(reply.password)
             }
             CredentialType::Certificate => {
                 self.client
-                    .execute_request::<NoData>(request)
-                    .await?
-                    .into_bool_result()?;
+                    .send(PostDatabaseCredentialsResetCertificate {
+                        database_id: &self.id,
+                    })
+                    .await?;
                 self.certificate().await
             }
         }

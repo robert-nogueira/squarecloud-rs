@@ -1,9 +1,14 @@
-use serde_json::{Map, Value, json};
-
 use crate::{
-    Endpoint,
     http::{
-        Client, NoData,
+        Client,
+        endpoints::{
+            apps::GetAppsStatus,
+            databases::GetDatabasesStatus,
+            workspaces::{
+                DeleteWorkspaces, DeleteWorkspacesLeave, GetWorkspace,
+                PatchWorkspaces,
+            },
+        },
         errors::{
             ApiError, AppErrorCode, DatabaseErrorCode, WorkspaceErrorCode,
         },
@@ -56,9 +61,10 @@ impl WorkspaceResource {
         &self,
     ) -> Result<WorkspaceInfo, ApiError<WorkspaceErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::get_workspace(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetWorkspace {
+                workspace_id: &self.id,
+            })
+            .await
     }
 
     /// Renames the workspace and/or changes its icon: what `update` sets and
@@ -73,24 +79,12 @@ impl WorkspaceResource {
         &self,
         update: WorkspaceUpdate,
     ) -> Result<UpdatedWorkspace, ApiError<WorkspaceErrorCode>> {
-        let mut body = Map::new();
-        body.insert("workspaceId".into(), self.id.clone().into());
-        if let Some(name) = update.name {
-            body.insert("name".into(), name.into());
-        }
-        if let Some(icon) = update.icon {
-            let value = match icon {
-                Some((name, color)) => json!({ "name": name, "color": color }),
-                None => Value::Null,
-            };
-            body.insert("icon".into(), value);
-        }
-        let endpoint = Endpoint::update_workspace();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&body)
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PatchWorkspaces {
+                workspace_id: &self.id,
+                update,
+            })
+            .await
     }
 
     /// Returns the runtime status of the applications shared in this
@@ -104,9 +98,10 @@ impl WorkspaceResource {
         &self,
     ) -> Result<Vec<RuntimeStatsListItem>, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::all_apps_status(Some(&self.id)))
-            .await?
-            .into_result_t()
+            .send(GetAppsStatus {
+                workspace_id: Some(&self.id),
+            })
+            .await
     }
 
     /// Returns the runtime status of the databases shared in this
@@ -120,9 +115,10 @@ impl WorkspaceResource {
         &self,
     ) -> Result<Vec<RuntimeStatsListItem>, ApiError<DatabaseErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::all_database_status(Some(&self.id)))
-            .await?
-            .into_result_t()
+            .send(GetDatabasesStatus {
+                workspace_id: Some(&self.id),
+            })
+            .await
     }
 
     /// Removes the authenticated account from the workspace.
@@ -137,9 +133,11 @@ impl WorkspaceResource {
     /// not a member.
     pub async fn leave(&self) -> Result<bool, ApiError<WorkspaceErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::leave_workspace(&self.id))
-            .await?
-            .into_bool_result()
+            .send(DeleteWorkspacesLeave {
+                workspace_id: &self.id,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Permanently deletes the workspace and all member and application
@@ -155,8 +153,10 @@ impl WorkspaceResource {
     /// not the owner.
     pub async fn delete(&self) -> Result<bool, ApiError<WorkspaceErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::delete_workspace(&self.id))
-            .await?
-            .into_bool_result()
+            .send(DeleteWorkspaces {
+                workspace_id: &self.id,
+            })
+            .await
+            .map(|_| true)
     }
 }

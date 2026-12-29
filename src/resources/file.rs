@@ -1,7 +1,10 @@
 use crate::{
-    Endpoint,
     http::{
-        Client, NoData,
+        Client,
+        endpoints::apps::files::{
+            DeleteAppFile, FileWrite, GetAppFileContent, GetAppFiles,
+            PatchAppFile, PutAppFile,
+        },
         errors::{ApiError, FileErrorCode},
     },
     types::{FileContent, FileInfo},
@@ -52,12 +55,14 @@ impl FileResource {
         &self,
         content: &str,
     ) -> Result<bool, ApiError<FileErrorCode>> {
-        let endpoint =
-            Endpoint::put_app_file(&self.app_id, &self.path, content);
         self.client
-            .request_endpoint::<NoData>(endpoint)
-            .await?
-            .into_bool_result()
+            .send(PutAppFile {
+                app_id: &self.app_id,
+                path: &self.path,
+                content: FileWrite::Text(content),
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Writes raw bytes to the file at the path stored in this handle,
@@ -80,12 +85,14 @@ impl FileResource {
         &self,
         content: &[u8],
     ) -> Result<bool, ApiError<FileErrorCode>> {
-        let endpoint =
-            Endpoint::put_app_file_bytes(&self.app_id, &self.path, content);
         self.client
-            .request_endpoint::<NoData>(endpoint)
-            .await?
-            .into_bool_result()
+            .send(PutAppFile {
+                app_id: &self.app_id,
+                path: &self.path,
+                content: FileWrite::Bytes(content),
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Reads the file at `path` within the application's filesystem.
@@ -106,9 +113,11 @@ impl FileResource {
         path: &str,
     ) -> Result<FileContent, ApiError<FileErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::read_app_file(&self.app_id, path))
-            .await?
-            .into_result_t()
+            .send(GetAppFileContent {
+                app_id: &self.app_id,
+                path,
+            })
+            .await
     }
 
     /// Deletes the file at the path stored in this handle.
@@ -120,11 +129,13 @@ impl FileResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] if the file does not exist.
     pub async fn delete(&self) -> Result<bool, ApiError<FileErrorCode>> {
-        let endpoint = Endpoint::delete_app_file(&self.app_id, &self.path);
         self.client
-            .request_endpoint::<NoData>(endpoint)
-            .await?
-            .into_bool_result()
+            .send(DeleteAppFile {
+                app_id: &self.app_id,
+                path: &self.path,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Moves (renames) the file from the path stored in this handle to
@@ -141,16 +152,14 @@ impl FileResource {
         &self,
         destination_path: &str,
     ) -> Result<bool, ApiError<FileErrorCode>> {
-        let endpoint = Endpoint::move_app_file(
-            &self.app_id,
-            &self.path,
-            destination_path,
-        );
-
         self.client
-            .request_endpoint::<NoData>(endpoint)
-            .await?
-            .into_bool_result()
+            .send(PatchAppFile {
+                app_id: &self.app_id,
+                path: &self.path,
+                to: destination_path,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Searches a slice of `FileResource` handles for one whose
@@ -181,11 +190,12 @@ impl FileResource {
         &self,
         path: &str,
     ) -> Result<Vec<FileInfo>, ApiError<FileErrorCode>> {
-        let endpoint = Endpoint::list_app_files(&self.app_id, path);
         self.client
-            .request_endpoint(endpoint)
-            .await?
-            .into_result_t()
+            .send(GetAppFiles {
+                app_id: &self.app_id,
+                path,
+            })
+            .await
     }
 }
 

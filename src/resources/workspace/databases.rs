@@ -1,11 +1,9 @@
-use serde_json::json;
-
-use crate::{
-    Endpoint,
-    http::{
-        NoData,
-        errors::{ApiError, WorkspaceErrorCode},
+use crate::http::{
+    endpoints::workspaces::{
+        Ids,
+        databases::{DeleteWorkspaceDatabases, PostWorkspaceDatabases},
     },
+    errors::{ApiError, WorkspaceErrorCode},
 };
 
 use super::WorkspaceResource;
@@ -24,10 +22,7 @@ impl WorkspaceResource {
         &self,
         database_id: &str,
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        self.send_databases(json!({
-            "workspaceId": self.id,
-            "databaseId": database_id}))
-            .await
+        self.share_databases(Ids::One(database_id)).await
     }
 
     /// Shares several databases into this workspace in one request.
@@ -45,25 +40,20 @@ impl WorkspaceResource {
         &self,
         database_ids: &[&str],
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        self.send_databases(json!({
-            "workspaceId": self.id,
-            "databaseIds": database_ids}))
-            .await
+        self.share_databases(Ids::Many(database_ids)).await
     }
 
-    async fn send_databases(
+    async fn share_databases(
         &self,
-        body: serde_json::Value,
+        databases: Ids<'_>,
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        let endpoint = Endpoint::workspace_add_database();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&body)
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostWorkspaceDatabases {
+                workspace_id: &self.id,
+                databases,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Stops sharing the database identified by `database_id` in this
@@ -79,16 +69,12 @@ impl WorkspaceResource {
         &self,
         database_id: &str,
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        let endpoint = Endpoint::workspace_remove_database();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-                "workspaceId": self.id,
-                "databaseId": database_id}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(DeleteWorkspaceDatabases {
+                workspace_id: &self.id,
+                database_id,
+            })
+            .await
+            .map(|_| true)
     }
 }

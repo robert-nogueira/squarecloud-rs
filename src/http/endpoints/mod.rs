@@ -6,4 +6,6 @@ pub mod types;
 pub mod users;
 pub mod workspaces;
 
-pub use types::*;
+#[cfg(feature = "__test-utils")]
+pub use types::EndpointSpec;
+pub(crate) use types::{Base, Body, Endpoint, url_of};

@@ -1,13 +1,14 @@
-use serde::Deserialize;
-use serde_json::json;
-
 use crate::{
-    Endpoint,
     http::{
-        ApiResponse, NoData,
+        endpoints::apps::deploys::{
+            DeleteAppDeployGithubApp, GetAppCurrentDeployment,
+            GetAppDeployIntegration, GetAppDeployments,
+            PostAppDeployGithubApp, PostAppDeployWebhook,
+            PostAppDeployWebhookRemove,
+        },
         errors::{ApiError, DeployErrorCode},
     },
-    types::{Deploy, DeployHistory, DeployIntegration, LinkedRepository},
+    types::{Deploy, DeployIntegration, LinkedRepository},
 };
 
 use super::AppResource;
@@ -27,9 +28,8 @@ impl AppResource {
         &self,
     ) -> Result<Deploy, ApiError<DeployErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::get_current_app_deploy(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetAppCurrentDeployment { app_id: &self.id })
+            .await
     }
 
     /// Returns how the application deploys from Git: the linked GitHub App
@@ -43,9 +43,8 @@ impl AppResource {
         &self,
     ) -> Result<DeployIntegration, ApiError<DeployErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::get_current_app_deploy(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetAppDeployIntegration { app_id: &self.id })
+            .await
     }
 
     /// Returns the full deployment history for the application, ordered from
@@ -58,11 +57,10 @@ impl AppResource {
     pub async fn list_deploys(
         &self,
     ) -> Result<Vec<Deploy>, ApiError<DeployErrorCode>> {
-        let history: DeployHistory = self
+        let history = self
             .client
-            .request_endpoint(Endpoint::list_app_deploys(&self.id))
-            .await?
-            .into_result_t()?;
+            .send(GetAppDeployments { app_id: &self.id })
+            .await?;
         Ok(history.into_events())
     }
 
@@ -86,26 +84,20 @@ impl AppResource {
         &self,
         access_token: String,
     ) -> Result<String, ApiError<DeployErrorCode>> {
-        let removing = access_token == "@";
-        let endpoint = Endpoint::set_webhook_integration(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"access_token": access_token}))
-            .build()?;
-        #[derive(Deserialize)]
-        struct Webhook {
-            webhook: String,
-        }
-        if removing {
+        if access_token == "@" {
             self.client
-                .execute_request::<NoData>(request)
-                .await?
-                .into_bool_result()?;
+                .send(PostAppDeployWebhookRemove { app_id: &self.id })
+                .await?;
             return Ok(String::new());
         }
-        let response: ApiResponse<Webhook> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.webhook)
+        let reply = self
+            .client
+            .send(PostAppDeployWebhook {
+                app_id: &self.id,
+                access_token: &access_token,
+            })
+            .await?;
+        Ok(reply.webhook)
     }
 
     /// Removes the application's webhook integration. Returns `Ok(true)` on
@@ -144,20 +136,15 @@ impl AppResource {
         repository: &str,
         branch: &str,
     ) -> Result<LinkedRepository, ApiError<DeployErrorCode>> {
-        #[derive(Deserialize)]
-        struct Linked {
-            repository: LinkedRepository,
-        }
-        let endpoint = Endpoint::link_github_app(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-                "repositoryName": repository,
-                "repositoryBranch": branch}))
-            .build()?;
-        let response: ApiResponse<Linked> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.repository)
+        let linked = self
+            .client
+            .send(PostAppDeployGithubApp {
+                app_id: &self.id,
+                repository,
+                branch,
+            })
+            .await?;
+        Ok(linked.repository)
     }
 
     /// Removes the link made by [`link_github_app`](Self::link_github_app).
@@ -172,8 +159,8 @@ impl AppResource {
         &self,
     ) -> Result<bool, ApiError<DeployErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::unlink_github_app(&self.id))
-            .await?
-            .into_bool_result()
+            .send(DeleteAppDeployGithubApp { app_id: &self.id })
+            .await
+            .map(|_| true)
     }
 }

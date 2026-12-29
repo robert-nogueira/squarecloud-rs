@@ -1,93 +1,84 @@
-use reqwest::{Client as ReqwestClient, Method, RequestBuilder};
+use std::borrow::Cow;
+
+use reqwest::{Method, multipart::Form};
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-/// A fully-resolved API request descriptor.
-///
-/// `Endpoint` holds the HTTP method, the complete URL path (with all
-/// parameters substituted), and an optional JSON body. It is produced by
-/// `EndpointBuilder::build` and consumed by
-/// [`Client::request_endpoint`](crate::Client) or
-/// [`Endpoint::request_builder`].
-///
-/// This type is a lower-level building block of this crate. End users should
-/// not need to construct `Endpoint` values directly; prefer the methods on
-/// [`Client`](crate::Client) and the resource handles instead.
-#[derive(Clone)]
-pub struct Endpoint {
-    pub path: String,
-    pub method: Method,
-    pub json_body: Option<Value>,
+use crate::errors::ServiceErrorCode;
+
+/// One API route. Each route is a struct holding what the request needs;
+/// [`Client::send`](crate::Client) turns it into a request and decodes the
+/// reply into `Result<Data, ApiError<Error>>`.
+pub(crate) trait Endpoint {
+    /// The `response` of a success envelope.
+    type Data: DeserializeOwned;
+    /// The error-code enum the route's errors decode into.
+    type Error: ServiceErrorCode;
+
+    const METHOD: Method;
+    /// Path template under the base URL, as the contract tests compare it
+    /// with the spec, e.g. `/apps/{app_id}/envs`.
+    #[cfg_attr(not(feature = "__test-utils"), allow(dead_code))]
+    const PATH: &'static str;
+
+    /// [`PATH`](Self::PATH) with this request's values filled in.
+    fn path(&self) -> String;
+
+    /// Query parameters, in the order they are sent; values are
+    /// percent-encoded when the URL is built.
+    fn query(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
+
+    fn body(self) -> Body
+    where
+        Self: Sized,
+    {
+        Body::None
+    }
+
+    fn base(&self) -> Base {
+        Base::Api
+    }
 }
 
-/// A builder for constructing an [`Endpoint`].
-///
-/// Obtain an instance through [`Endpoint::builder`]. Call the fluent setter
-/// methods to populate path parameters, query parameters, and the request
-/// body, then call `build` to produce an
-/// [`Endpoint`].
-///
-/// This type is a lower-level building block of this crate.
-pub struct EndpointBuilder {
-    pub path_template: String,
-    pub method: Method,
-    pub params: Vec<(String, String)>,
-    pub queries: Vec<(String, String)>,
-    pub json_body: Option<Value>,
+/// What a request carries.
+pub(crate) enum Body {
+    None,
+    Json(Value),
+    Bytes {
+        content_type: &'static str,
+        bytes: Cow<'static, [u8]>,
+    },
+    Multipart(Form),
 }
 
-impl EndpointBuilder {
-    pub(crate) fn new(path_template: &str, method: Method) -> Self {
-        Self {
-            path_template: path_template.to_string(),
-            method,
-            params: vec![],
-            queries: vec![],
-            json_body: None,
-        }
-    }
+/// Which of the client's base URLs a route is under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Base {
+    Api,
+    Blob,
+}
 
-    /// Finalises the builder and returns an [`Endpoint`] with the path
-    /// template resolved.
-    pub(crate) fn build(self) -> Endpoint {
-        let mut path = self.path_template.clone();
-        for (k, v) in &self.params {
-            path = path.replace(&format!("{{{}}}", k), v);
-        }
-        if !self.queries.is_empty() {
-            path.push('?');
-            let qs = self
-                .queries
-                .iter()
-                .map(|(k, v)| format!("{k}={}", encode_query_value(v)))
-                .collect::<Vec<_>>()
-                .join("&");
-            path.push_str(&qs);
-        }
-        Endpoint {
-            method: self.method,
-            json_body: self.json_body,
-            path,
-        }
+/// The URL of `endpoint` under `base_url`: its path, then its query.
+pub(crate) fn url_of<E: Endpoint>(endpoint: &E, base_url: &str) -> String {
+    let mut url = format!(
+        "{}/{}",
+        base_url.trim_end_matches('/'),
+        endpoint.path().trim_start_matches('/')
+    );
+    let query = endpoint.query();
+    if !query.is_empty() {
+        let pairs: Vec<String> = query
+            .iter()
+            .map(|(name, value)| {
+                format!("{name}={}", encode_query_value(value))
+            })
+            .collect();
+        url.push('?');
+        url.push_str(&pairs.join("&"));
     }
-
-    /// Sets the JSON body to send with the request.
-    pub(crate) fn json(mut self, body: Value) -> Self {
-        self.json_body = Some(body);
-        self
-    }
-
-    /// Appends a query parameter (`name=value`) to the URL.
-    pub(crate) fn query(mut self, name: &str, value: &str) -> Self {
-        self.queries.push((name.to_string(), value.to_string()));
-        self
-    }
-
-    /// Adds a path parameter substitution, replacing `{name}` in the path
-    /// template with `value`.
-    pub(crate) fn param(mut self, name: &str, value: &str) -> Self {
-        self.params.push((name.to_string(), value.to_string()));
-        self
-    }
+    url
 }
 
 /// A (method, path-template) pair used by contract tests to verify that an
@@ -99,8 +90,8 @@ impl EndpointBuilder {
 #[cfg(feature = "__test-utils")]
 #[doc(hidden)]
 pub struct EndpointSpec {
-    /// Lowercase HTTP method as it appears in the OpenAPI spec.
-    pub method: &'static str,
+    /// HTTP method of the route.
+    pub method: Method,
     /// Path template relative to the API base URL (crate parameter style,
     /// e.g. `/apps/{app_id}/envs`).
     pub path: &'static str,
@@ -110,6 +101,19 @@ pub struct EndpointSpec {
     /// route's domain enum (see
     /// [`code_is_known`](crate::errors::code_is_known)).
     pub known_code: fn(&str) -> bool,
+}
+
+#[cfg(feature = "__test-utils")]
+impl EndpointSpec {
+    /// The registration of `E`, read from its constants and error type.
+    pub(crate) const fn of<E: Endpoint>() -> Self {
+        Self {
+            method: E::METHOD,
+            path: E::PATH,
+            domain: <E::Error as ServiceErrorCode>::NAME,
+            known_code: crate::errors::code_is_known::<E::Error>,
+        }
+    }
 }
 
 #[cfg(feature = "__test-utils")]
@@ -137,100 +141,62 @@ fn encode_query_value(value: &str) -> String {
     out
 }
 
-impl Endpoint {
-    /// Creates an `EndpointBuilder` for the given URL path template and HTTP
-    /// method.
-    ///
-    /// Path parameters are marked with curly-brace placeholders such as
-    /// `"{app_id}"` and are substituted by calling `EndpointBuilder::param`
-    /// before `EndpointBuilder::build`.
-    pub fn builder(path_template: &str, method: Method) -> EndpointBuilder {
-        EndpointBuilder::new(path_template, method)
-    }
-
-    /// Converts this endpoint into a `reqwest` [`RequestBuilder`], attaching
-    /// the stored JSON body if one was set.
-    ///
-    /// The returned builder can be further customised (e.g. with
-    /// `.multipart()`) before calling `.build()` or `.send()`.
-    pub fn request_builder(
-        &self,
-        http_client: &ReqwestClient,
-        base_url: &str,
-    ) -> RequestBuilder {
-        let url = format!(
-            "{}/{}",
-            base_url.trim_end_matches('/'),
-            self.path.trim_start_matches('/')
-        );
-        let mut request = http_client.request(self.method.clone(), url);
-        if let Some(body) = &self.json_body {
-            request = request.json(&body);
-        }
-        request
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use reqwest::Method;
 
-    use super::Endpoint;
+    use super::{Endpoint, url_of};
+    use crate::errors::AppErrorCode;
+
+    struct Sample {
+        query: Vec<(&'static str, String)>,
+    }
+
+    impl Endpoint for Sample {
+        type Data = ();
+        type Error = AppErrorCode;
+        const METHOD: Method = Method::GET;
+        const PATH: &'static str = "/apps/{app_id}/files/{name}";
+
+        fn path(&self) -> String {
+            "/apps/app-1/files/index.js".to_owned()
+        }
+
+        fn query(&self) -> Vec<(&'static str, String)> {
+            self.query.clone()
+        }
+    }
+
+    fn url(query: &[(&'static str, &str)]) -> String {
+        let query = query.iter().map(|(k, v)| (*k, (*v).to_owned())).collect();
+        url_of(&Sample { query }, "https://api.test/v2/")
+    }
 
     #[test]
     fn query_values_are_percent_encoded() {
-        let ep = Endpoint::builder("/x", Method::GET)
-            .query("id", "pub/1/a_b-c.d~e:f")
-            .query("meta", r#"{"k":"v w"}"#)
-            .query("cc", "max-age=60&x#y+z")
-            .query("name", "café")
-            .build();
         assert_eq!(
-            ep.path,
-            "/x?id=pub/1/a_b-c.d~e:f&meta=%7B%22k%22:%22v%20w%22%7D\
+            url(&[
+                ("id", "pub/1/a_b-c.d~e:f"),
+                ("meta", r#"{"k":"v w"}"#),
+                ("cc", "max-age=60&x#y+z"),
+                ("name", "café"),
+            ]),
+            "https://api.test/v2/apps/app-1/files/index.js\
+             ?id=pub/1/a_b-c.d~e:f&meta=%7B%22k%22:%22v%20w%22%7D\
              &cc=max-age%3D60%26x%23y%2Bz&name=caf%C3%A9"
         );
     }
 
     #[test]
-    fn param_substitutes_placeholder() {
-        let ep = Endpoint::builder("/apps/{app_id}/logs", Method::GET)
-            .param("app_id", "abc123")
-            .build();
-        assert_eq!(ep.path, "/apps/abc123/logs");
+    fn queries_follow_the_path_in_order() {
+        assert_eq!(
+            url(&[("page", "1"), ("limit", "20")]),
+            "https://api.test/v2/apps/app-1/files/index.js?page=1&limit=20"
+        );
     }
 
     #[test]
-    fn multiple_params_all_substituted() {
-        let ep =
-            Endpoint::builder("/apps/{app_id}/files/{file_id}", Method::GET)
-                .param("app_id", "app-1")
-                .param("file_id", "index.js")
-                .build();
-        assert_eq!(ep.path, "/apps/app-1/files/index.js");
-    }
-
-    #[test]
-    fn query_appended_after_path() {
-        let ep = Endpoint::builder("/apps/{app_id}/errors", Method::GET)
-            .param("app_id", "app-1")
-            .query("include_4xx", "true")
-            .build();
-        assert_eq!(ep.path, "/apps/app-1/errors?include_4xx=true");
-    }
-
-    #[test]
-    fn multiple_queries_joined_with_ampersand() {
-        let ep = Endpoint::builder("/resource", Method::GET)
-            .query("page", "1")
-            .query("limit", "20")
-            .build();
-        assert_eq!(ep.path, "/resource?page=1&limit=20");
-    }
-
-    #[test]
-    fn no_params_no_queries_path_unchanged() {
-        let ep = Endpoint::builder("/apps/status", Method::GET).build();
-        assert_eq!(ep.path, "/apps/status");
+    fn no_query_leaves_the_path_alone() {
+        assert_eq!(url(&[]), "https://api.test/v2/apps/app-1/files/index.js");
     }
 }

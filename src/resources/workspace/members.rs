@@ -1,11 +1,12 @@
 use jiff::Timestamp;
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
 use crate::{
-    Endpoint,
     http::{
-        ApiResponse, NoData,
+        endpoints::workspaces::members::{
+            DeleteWorkspaceMembers, GetWorkspaceMembersCode,
+            PatchWorkspaceMembers, PostWorkspaceMembers,
+        },
         errors::{ApiError, MemberErrorCode},
     },
     types::{MemberGroup, MemberUpdate},
@@ -31,15 +32,8 @@ impl WorkspaceResource {
     pub async fn get_invite_code(
         &self,
     ) -> Result<String, ApiError<MemberErrorCode>> {
-        #[derive(Deserialize)]
-        struct InviteCode {
-            code: String,
-        }
-        let response: ApiResponse<InviteCode> = self
-            .client
-            .request_endpoint(Endpoint::get_workspace_invite())
-            .await?;
-        Ok(response.into_result_t()?.code)
+        let invite = self.client.send(GetWorkspaceMembersCode).await?;
+        Ok(invite.code)
     }
 
     /// Accepts an invitation and joins this workspace under the given
@@ -60,18 +54,15 @@ impl WorkspaceResource {
         code: &str,
         group: &str,
     ) -> Result<bool, ApiError<MemberErrorCode>> {
-        let endpoint = Endpoint::workspace_invite_member();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-		"workspaceId": self.id,
-		"code": code,
-		"group": group}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostWorkspaceMembers {
+                workspace_id: &self.id,
+                code,
+                group: json!(group),
+                expires_at: None,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Same as [`invite_member`](WorkspaceResource::invite_member), with a
@@ -89,19 +80,15 @@ impl WorkspaceResource {
         group: MemberGroup,
         expires_at: impl Into<Timestamp>,
     ) -> Result<bool, ApiError<MemberErrorCode>> {
-        let endpoint = Endpoint::workspace_invite_member();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-                "workspaceId": self.id,
-                "code": code,
-                "group": group,
-                "expires_at": deadline(expires_at.into())}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostWorkspaceMembers {
+                workspace_id: &self.id,
+                code,
+                group: json!(group),
+                expires_at: Some(deadline(expires_at.into())),
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Changes the member identified by `member_id`: what `update` sets
@@ -122,31 +109,16 @@ impl WorkspaceResource {
         member_id: &str,
         update: MemberUpdate,
     ) -> Result<bool, ApiError<MemberErrorCode>> {
-        let mut body = Map::new();
-        body.insert("workspaceId".into(), self.id.clone().into());
-        body.insert("memberId".into(), member_id.into());
-        if let Some(group) = update.group {
-            body.insert("group".into(), json!(group));
-        }
-        if let Some(alerts) = update.alerts {
-            body.insert("alerts".into(), alerts.into());
-        }
-        if let Some(expires_at) = update.expires_at {
-            let value = match expires_at {
-                Some(at) => Value::String(deadline(at)),
-                None => Value::Null,
-            };
-            body.insert("expires_at".into(), value);
-        }
-        let endpoint = Endpoint::workspace_change_member_permissions();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&body)
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PatchWorkspaceMembers {
+                workspace_id: &self.id,
+                member_id,
+                group: update.group.map(|group| json!(group)),
+                alerts: update.alerts,
+                expires_at: update.expires_at.map(|at| at.map(deadline)),
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Removes the member identified by `member_id` from this workspace.
@@ -162,17 +134,13 @@ impl WorkspaceResource {
         &self,
         member_id: &str,
     ) -> Result<bool, ApiError<MemberErrorCode>> {
-        let endpoint = Endpoint::remove_workspace_member();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-		"workspaceId": self.id,
-		"memberId": member_id}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(DeleteWorkspaceMembers {
+                workspace_id: &self.id,
+                member_id,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Changes the permission group of an existing workspace member.
@@ -191,17 +159,15 @@ impl WorkspaceResource {
         member_id: &str,
         group: &str,
     ) -> Result<bool, ApiError<MemberErrorCode>> {
-        let endpoint = Endpoint::workspace_change_member_permissions();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-		"workspaceId": self.id,
-		"memberId": member_id,
-		"group": group}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PatchWorkspaceMembers {
+                workspace_id: &self.id,
+                member_id,
+                group: Some(json!(group)),
+                alerts: None,
+                expires_at: None,
+            })
+            .await
+            .map(|_| true)
     }
 }

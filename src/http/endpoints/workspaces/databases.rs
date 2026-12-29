@@ -1,32 +1,66 @@
-use super::Endpoint;
 use reqwest::Method;
+use serde_json::json;
+
+use super::Ids;
+use crate::{
+    errors::WorkspaceErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/workspaces/databases",
-    domain: "WorkspaceErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::WorkspaceErrorCode>,
-    }
+    EndpointSpec::of::<PostWorkspaceDatabases<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "delete",
-    path: "/workspaces/databases",
-    domain: "WorkspaceErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::WorkspaceErrorCode>,
+    EndpointSpec::of::<DeleteWorkspaceDatabases<'static>>()
+}
+
+pub(crate) struct PostWorkspaceDatabases<'a> {
+    pub workspace_id: &'a str,
+    pub databases: Ids<'a>,
+}
+
+impl Endpoint for PostWorkspaceDatabases<'_> {
+    type Data = NoData;
+    type Error = WorkspaceErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/workspaces/databases";
+
+    fn path(&self) -> String {
+        "/workspaces/databases".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(self.databases.body(self.workspace_id, "database"))
     }
 }
 
-impl Endpoint {
-    pub(crate) fn workspace_add_database() -> Endpoint {
-        Self::builder("/workspaces/databases", Method::POST).build()
+pub(crate) struct DeleteWorkspaceDatabases<'a> {
+    pub workspace_id: &'a str,
+    pub database_id: &'a str,
+}
+
+impl Endpoint for DeleteWorkspaceDatabases<'_> {
+    type Data = NoData;
+    type Error = WorkspaceErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/workspaces/databases";
+
+    fn path(&self) -> String {
+        "/workspaces/databases".to_owned()
     }
 
-    pub(crate) fn workspace_remove_database() -> Endpoint {
-        Self::builder("/workspaces/databases", Method::DELETE).build()
+    fn body(self) -> Body {
+        Body::Json(json!({
+            "workspaceId": self.workspace_id,
+            "databaseId": self.database_id,
+        }))
     }
 }

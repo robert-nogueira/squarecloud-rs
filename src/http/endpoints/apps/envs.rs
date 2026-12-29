@@ -1,68 +1,107 @@
-use super::Endpoint;
+use std::collections::HashMap;
+
 use reqwest::Method;
+use serde_json::json;
+
+use crate::{
+    errors::EnvErrorCode,
+    http::endpoints::{Body, Endpoint},
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/envs",
-    domain: "EnvErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::EnvErrorCode>,
-    }
+    EndpointSpec::of::<GetAppEnvs<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/envs",
-    domain: "EnvErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::EnvErrorCode>,
-    }
+    EndpointSpec::of::<PostAppEnvs<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "put",
-    path: "/apps/{app_id}/envs",
-    domain: "EnvErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::EnvErrorCode>,
-    }
+    EndpointSpec::of::<PutAppEnvs<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "delete",
-    path: "/apps/{app_id}/envs",
-    domain: "EnvErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::EnvErrorCode>,
+    EndpointSpec::of::<DeleteAppEnvs<'static>>()
+}
+
+pub(crate) struct GetAppEnvs<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppEnvs<'_> {
+    type Data = HashMap<String, String>;
+    type Error = EnvErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/envs";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/envs", self.app_id)
     }
 }
 
-impl Endpoint {
-    pub(crate) fn list_app_envs(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/envs", Method::GET)
-            .param("app_id", app_id)
-            .build()
+/// Adds or updates variables, keeping the keys `envs` leaves out.
+pub(crate) struct PostAppEnvs<'a> {
+    pub app_id: &'a str,
+    pub envs: &'a HashMap<String, String>,
+}
+
+impl Endpoint for PostAppEnvs<'_> {
+    type Data = HashMap<String, String>;
+    type Error = EnvErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/envs";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/envs", self.app_id)
     }
 
-    pub(crate) fn post_app_envs(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/envs", Method::POST)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "envs": self.envs }))
+    }
+}
+
+/// Replaces every variable with `envs`.
+pub(crate) struct PutAppEnvs<'a> {
+    pub app_id: &'a str,
+    pub envs: &'a HashMap<String, String>,
+}
+
+impl Endpoint for PutAppEnvs<'_> {
+    type Data = HashMap<String, String>;
+    type Error = EnvErrorCode;
+    const METHOD: Method = Method::PUT;
+    const PATH: &'static str = "/apps/{app_id}/envs";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/envs", self.app_id)
     }
 
-    pub(crate) fn overwrite_app_envs(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/envs", Method::PUT)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "envs": self.envs }))
+    }
+}
+
+/// Deletes the variables whose keys are in `keys`.
+pub(crate) struct DeleteAppEnvs<'a> {
+    pub app_id: &'a str,
+    pub keys: &'a [String],
+}
+
+impl Endpoint for DeleteAppEnvs<'_> {
+    type Data = HashMap<String, String>;
+    type Error = EnvErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/apps/{app_id}/envs";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/envs", self.app_id)
     }
 
-    pub(crate) fn delete_app_envs(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/envs", Method::DELETE)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "envs": self.keys }))
     }
 }

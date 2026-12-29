@@ -1,129 +1,159 @@
-use super::Endpoint;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::Method;
 use serde_json::json;
 
-#[cfg(feature = "__test-utils")]
-inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/files",
-    domain: "FileErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::FileErrorCode>,
-    }
-}
+use crate::{
+    errors::FileErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+    types::{FileContent, FileInfo},
+};
 
 #[cfg(feature = "__test-utils")]
-inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/files/content",
-    domain: "FileErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::FileErrorCode>,
-    }
-}
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "put",
-    path: "/apps/{app_id}/files",
-    domain: "FileErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::FileErrorCode>,
-    }
+    EndpointSpec::of::<GetAppFileContent<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "patch",
-    path: "/apps/{app_id}/files",
-    domain: "FileErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::FileErrorCode>,
-    }
+    EndpointSpec::of::<GetAppFiles<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "delete",
-    path: "/apps/{app_id}/files",
-    domain: "FileErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::FileErrorCode>,
+    EndpointSpec::of::<PutAppFile<'static>>()
+}
+#[cfg(feature = "__test-utils")]
+inventory::submit! {
+    EndpointSpec::of::<PatchAppFile<'static>>()
+}
+#[cfg(feature = "__test-utils")]
+inventory::submit! {
+    EndpointSpec::of::<DeleteAppFile<'static>>()
+}
+
+/// Reads the file base64-encoded, so binary content survives.
+pub(crate) struct GetAppFileContent<'a> {
+    pub app_id: &'a str,
+    pub path: &'a str,
+}
+
+impl Endpoint for GetAppFileContent<'_> {
+    type Data = FileContent;
+    type Error = FileErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/files/content";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/files/content", self.app_id)
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("path", self.path.to_owned()),
+            ("encoding", "base64".to_owned()),
+        ]
     }
 }
 
-impl Endpoint {
-    pub(crate) fn read_app_file(app_id: &str, path: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/files/content", Method::GET)
-            .param("app_id", app_id)
-            .query("path", path)
-            .query("encoding", "base64")
-            .build()
+pub(crate) struct GetAppFiles<'a> {
+    pub app_id: &'a str,
+    pub path: &'a str,
+}
+
+impl Endpoint for GetAppFiles<'_> {
+    type Data = Vec<FileInfo>;
+    type Error = FileErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/files";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/files", self.app_id)
     }
 
-    pub(crate) fn list_app_files(app_id: &str, path: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/files", Method::GET)
-            .param("app_id", app_id)
-            .query("path", path)
-            .build()
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![("path", self.path.to_owned())]
+    }
+}
+
+/// What [`PutAppFile`] writes: text as is, bytes base64-encoded.
+pub(crate) enum FileWrite<'a> {
+    Text(&'a str),
+    Bytes(&'a [u8]),
+}
+
+pub(crate) struct PutAppFile<'a> {
+    pub app_id: &'a str,
+    pub path: &'a str,
+    pub content: FileWrite<'a>,
+}
+
+impl Endpoint for PutAppFile<'_> {
+    type Data = NoData;
+    type Error = FileErrorCode;
+    const METHOD: Method = Method::PUT;
+    const PATH: &'static str = "/apps/{app_id}/files";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/files", self.app_id)
     }
 
-    pub(crate) fn put_app_file(
-        app_id: &str,
-        path: &str,
-        content: &str,
-    ) -> Endpoint {
-        Self::put_app_file_body(
-            app_id,
-            json!({
-                "path": path,
+    fn body(self) -> Body {
+        Body::Json(match self.content {
+            FileWrite::Text(content) => json!({
+                "path": self.path,
                 "content": content,
             }),
-        )
-    }
-
-    pub(crate) fn put_app_file_bytes(
-        app_id: &str,
-        path: &str,
-        content: &[u8],
-    ) -> Endpoint {
-        Self::put_app_file_body(
-            app_id,
-            json!({
-                "path": path,
+            FileWrite::Bytes(content) => json!({
+                "path": self.path,
                 "content": STANDARD.encode(content),
                 "encoding": "base64",
             }),
-        )
+        })
+    }
+}
+
+/// Moves the file at `path` to `to`.
+pub(crate) struct PatchAppFile<'a> {
+    pub app_id: &'a str,
+    pub path: &'a str,
+    pub to: &'a str,
+}
+
+impl Endpoint for PatchAppFile<'_> {
+    type Data = NoData;
+    type Error = FileErrorCode;
+    const METHOD: Method = Method::PATCH;
+    const PATH: &'static str = "/apps/{app_id}/files";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/files", self.app_id)
     }
 
-    fn put_app_file_body(app_id: &str, body: serde_json::Value) -> Endpoint {
-        Self::builder("/apps/{app_id}/files", Method::PUT)
-            .param("app_id", app_id)
-            .json(body)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "path": self.path, "to": self.to }))
+    }
+}
+
+pub(crate) struct DeleteAppFile<'a> {
+    pub app_id: &'a str,
+    pub path: &'a str,
+}
+
+impl Endpoint for DeleteAppFile<'_> {
+    type Data = NoData;
+    type Error = FileErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/apps/{app_id}/files";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/files", self.app_id)
     }
 
-    pub(crate) fn move_app_file(
-        app_id: &str,
-        source_path: &str,
-        destination_path: &str,
-    ) -> Endpoint {
-        let json_body = json!({
-            "path": source_path,
-            "to": destination_path,
-        });
-        Self::builder("/apps/{app_id}/files", Method::PATCH)
-            .param("app_id", app_id)
-            .json(serde_json::to_value(json_body).unwrap())
-            .build()
-    }
-
-    pub(crate) fn delete_app_file(app_id: &str, path: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/files", Method::DELETE)
-            .param("app_id", app_id)
-            .json(json!({ "path": path }))
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "path": self.path }))
     }
 }

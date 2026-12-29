@@ -1,84 +1,172 @@
-use super::Endpoint;
 use reqwest::Method;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{
+    errors::DeployErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+    types::{Deploy, DeployHistory, DeployIntegration, LinkedRepository},
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/deployments",
-    domain: "DeployErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DeployErrorCode>,
-    }
+    EndpointSpec::of::<GetAppDeployments<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/deployments/current",
-    domain: "DeployErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DeployErrorCode>,
-    }
+    EndpointSpec::of::<GetAppCurrentDeployment<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/deploy/webhook",
-    domain: "DeployErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DeployErrorCode>,
-    }
+    EndpointSpec::of::<PostAppDeployWebhook<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/deploy/github-app",
-    domain: "DeployErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DeployErrorCode>,
-    }
+    EndpointSpec::of::<PostAppDeployGithubApp<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "delete",
-    path: "/apps/{app_id}/deploy/github-app",
-    domain: "DeployErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DeployErrorCode>,
+    EndpointSpec::of::<DeleteAppDeployGithubApp<'static>>()
+}
+
+pub(crate) struct GetAppDeployments<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppDeployments<'_> {
+    type Data = DeployHistory;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/deployments";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deployments", self.app_id)
     }
 }
 
-impl Endpoint {
-    pub(crate) fn list_app_deploys(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/deployments", Method::GET)
-            .param("app_id", app_id)
-            .build()
+pub(crate) struct GetAppCurrentDeployment<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppCurrentDeployment<'_> {
+    type Data = Deploy;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/deployments/current";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deployments/current", self.app_id)
+    }
+}
+
+/// [`GetAppCurrentDeployment`] read for its integration fields.
+pub(crate) struct GetAppDeployIntegration<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppDeployIntegration<'_> {
+    type Data = DeployIntegration;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/deployments/current";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deployments/current", self.app_id)
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Webhook {
+    pub webhook: String,
+}
+
+pub(crate) struct PostAppDeployWebhook<'a> {
+    pub app_id: &'a str,
+    pub access_token: &'a str,
+}
+
+impl Endpoint for PostAppDeployWebhook<'_> {
+    type Data = Webhook;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/deploy/webhook";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deploy/webhook", self.app_id)
     }
 
-    pub(crate) fn get_current_app_deploy(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/deployments/current", Method::GET)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "access_token": self.access_token }))
+    }
+}
+
+/// [`PostAppDeployWebhook`] with the `"@"` token, which removes the
+/// integration and answers no webhook.
+pub(crate) struct PostAppDeployWebhookRemove<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for PostAppDeployWebhookRemove<'_> {
+    type Data = NoData;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/deploy/webhook";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deploy/webhook", self.app_id)
     }
 
-    pub(crate) fn set_webhook_integration(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/deploy/webhook", Method::POST)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "access_token": "@" }))
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Linked {
+    pub repository: LinkedRepository,
+}
+
+pub(crate) struct PostAppDeployGithubApp<'a> {
+    pub app_id: &'a str,
+    pub repository: &'a str,
+    pub branch: &'a str,
+}
+
+impl Endpoint for PostAppDeployGithubApp<'_> {
+    type Data = Linked;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/deploy/github-app";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deploy/github-app", self.app_id)
     }
 
-    pub(crate) fn link_github_app(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/deploy/github-app", Method::POST)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({
+            "repositoryName": self.repository,
+            "repositoryBranch": self.branch,
+        }))
     }
+}
 
-    pub(crate) fn unlink_github_app(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/deploy/github-app", Method::DELETE)
-            .param("app_id", app_id)
-            .build()
+pub(crate) struct DeleteAppDeployGithubApp<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for DeleteAppDeployGithubApp<'_> {
+    type Data = NoData;
+    type Error = DeployErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/apps/{app_id}/deploy/github-app";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/deploy/github-app", self.app_id)
     }
 }

@@ -1,15 +1,23 @@
 use std::borrow::Cow;
 
 use reqwest::{
-    Client as ReqwestClient, Request, Response,
-    header::{HeaderMap, HeaderValue},
-    multipart::{Form, Part},
+    Client as ReqwestClient, RequestBuilder, Response,
+    header::{CONTENT_TYPE, HeaderMap, HeaderValue},
 };
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::json;
 
 use super::{
-    Endpoint,
+    endpoints::{
+        Base, Body, Endpoint,
+        apps::{
+            GetAppsDomains, GetAppsLoadBalancers, GetAppsStatus, PostApps,
+        },
+        databases::{GetDatabasesStatus, PostDatabases},
+        service::GetServiceStatus,
+        url_of,
+        users::{GetUsersMe, GetUsersSnapshots},
+        workspaces::{GetWorkspaces, PostWorkspaces},
+    },
     errors::{
         AccountErrorCode, ApiError, AppErrorCode, DatabaseErrorCode,
         NetworkErrorCode, ServiceErrorCode, ServiceStatusErrorCode,
@@ -49,8 +57,7 @@ pub enum ApiResponse<T> {
 /// crate ignores.
 pub(crate) type NoData = Option<serde::de::IgnoredAny>;
 
-/// Why a reply produced no envelope. Converts into [`ApiError`] (and
-/// `CommitError`) with `?`.
+/// Why a reply produced no envelope. Converts into [`ApiError`] with `?`.
 #[derive(Debug)]
 pub(crate) enum ReplyError {
     Transport(reqwest::Error),
@@ -71,12 +78,6 @@ impl<C> From<ReplyError> for ApiError<C> {
                 ApiError::Http { status, body }
             }
         }
-    }
-}
-
-impl From<ReplyError> for crate::CommitError {
-    fn from(err: ReplyError) -> Self {
-        crate::CommitError::Api(err.into())
     }
 }
 
@@ -126,23 +127,6 @@ impl<T> ApiResponse<T> {
     }
 }
 
-impl ApiResponse<NoData> {
-    /// Returns `Ok(true)` on success, or propagates the API error code.
-    ///
-    /// Only defined for [`NoData`], so an action cannot require a
-    /// `response` field the API does not send.
-    pub fn into_bool_result<C: ServiceErrorCode>(
-        self,
-    ) -> Result<bool, ApiError<C>> {
-        match self {
-            ApiResponse::Success { .. } => Ok(true),
-            ApiResponse::Error { code } => Err(ApiError::Service {
-                code: C::from_wire(code),
-            }),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::ApiResponse;
@@ -176,27 +160,91 @@ mod tests {
         ] {
             let resp: ApiResponse<super::NoData> =
                 serde_json::from_str(body).expect(body);
-            assert!(
-                resp.into_bool_result::<AppErrorCode>().unwrap(),
-                "{body}"
-            );
+            assert!(resp.into_result_t::<AppErrorCode>().is_ok(), "{body}");
         }
     }
 
-    #[test]
-    fn into_bool_result_success_returns_true() {
-        let resp: ApiResponse<super::NoData> =
-            ApiResponse::Success { response: None };
-        assert!(resp.into_bool_result::<AppErrorCode>().unwrap());
+    fn client() -> super::Client {
+        let mut client = super::Client::new("token");
+        client.base_url = "https://api.test/v2".to_owned();
+        client.blob_base_url = "https://blob.test/v1/".to_owned();
+        client
     }
 
     #[test]
-    fn into_bool_result_error_returns_service_error() {
+    fn each_endpoint_goes_to_its_base_url() {
+        use crate::http::endpoints::{
+            blob::GetAccountStats, users::GetUsersMe,
+        };
+
+        let api = client().request(GetUsersMe).build().unwrap();
+        assert_eq!(api.url().as_str(), "https://api.test/v2/users/me");
+        let blob = client().request(GetAccountStats).build().unwrap();
+        assert_eq!(blob.url().as_str(), "https://blob.test/v1/account/stats");
+    }
+
+    #[test]
+    fn raw_bytes_go_with_their_content_type() {
+        use crate::http::endpoints::blob::PutObjectsChunked;
+
+        let request = client()
+            .request(PutObjectsChunked {
+                upload: "up-1",
+                part: 2,
+                bytes: (&b"abc"[..]).into(),
+            })
+            .build()
+            .unwrap();
+        assert_eq!(request.method(), reqwest::Method::PUT);
+        assert_eq!(
+            request.url().as_str(),
+            "https://blob.test/v1/objects/chunked?upload=up-1&part=2"
+        );
+        assert_eq!(
+            request.headers()[reqwest::header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        assert_eq!(
+            request.body().and_then(|b| b.as_bytes()),
+            Some(&b"abc"[..])
+        );
+    }
+
+    #[test]
+    fn json_bodies_are_sent_as_json_and_no_body_sends_none() {
+        use crate::http::endpoints::{blob::DeleteObject, users::GetUsersMe};
+
+        let request = client()
+            .request(DeleteObject { object: "a/b.png" })
+            .build()
+            .unwrap();
+        assert_eq!(
+            request.headers()[reqwest::header::CONTENT_TYPE],
+            "application/json"
+        );
+        let body = request.body().and_then(|b| b.as_bytes()).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(body).unwrap(),
+            serde_json::json!({ "object": "a/b.png" })
+        );
+
+        let request = client().request(GetUsersMe).build().unwrap();
+        assert!(request.body().is_none());
+        assert!(
+            request
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn no_data_error_returns_service_error() {
         let resp: ApiResponse<super::NoData> = ApiResponse::Error {
             code: "RATE_LIMITED".to_owned(),
         };
         assert!(matches!(
-            resp.into_bool_result::<AppErrorCode>(),
+            resp.into_result_t::<AppErrorCode>(),
             Err(ApiError::Service {
                 code: AppErrorCode::RateLimited
             })
@@ -279,33 +327,47 @@ impl Client {
         }
     }
 
-    pub(crate) fn url(&self, path: &str) -> String {
-        format!(
-            "{}/{}",
-            self.base_url.trim_end_matches('/'),
-            path.trim_start_matches('/')
-        )
-    }
-
-    pub(crate) async fn execute_request<T: DeserializeOwned>(
-        &self,
-        request: Request,
-    ) -> Result<ApiResponse<T>, ReplyError> {
-        let response = self.http_client.execute(request).await?;
-        ApiResponse::read(response).await
-    }
-
-    pub(crate) async fn request_endpoint<T: DeserializeOwned>(
-        &self,
-        endpoint: Endpoint,
-    ) -> Result<ApiResponse<T>, ReplyError> {
-        let mut req = self
-            .http_client
-            .request(endpoint.method, self.url(&endpoint.path));
-        if let Some(body) = endpoint.json_body {
-            req = req.json(&body);
+    /// The request for `endpoint`: its base URL, path, query and body.
+    pub(crate) fn request<E: Endpoint>(&self, endpoint: E) -> RequestBuilder {
+        let base = match endpoint.base() {
+            Base::Api => &self.base_url,
+            Base::Blob => &self.blob_base_url,
+        };
+        let request =
+            self.http_client.request(E::METHOD, url_of(&endpoint, base));
+        match endpoint.body() {
+            Body::None => request,
+            Body::Json(value) => request.json(&value),
+            Body::Bytes {
+                content_type,
+                bytes,
+            } => {
+                let bytes = match bytes {
+                    Cow::Borrowed(slice) => reqwest::Body::from(slice),
+                    Cow::Owned(vec) => reqwest::Body::from(vec),
+                };
+                request.header(CONTENT_TYPE, content_type).body(bytes)
+            }
+            Body::Multipart(form) => request.multipart(form),
         }
-        ApiResponse::read(req.send().await?).await
+    }
+
+    /// Sends `endpoint` and returns the raw reply, for the methods that
+    /// read more of it than the standard envelope.
+    pub(crate) async fn execute<E: Endpoint>(
+        &self,
+        endpoint: E,
+    ) -> Result<Response, reqwest::Error> {
+        self.request(endpoint).send().await
+    }
+
+    /// Sends `endpoint` and decodes its reply as the endpoint declares.
+    pub(crate) async fn send<E: Endpoint>(
+        &self,
+        endpoint: E,
+    ) -> Result<E::Data, ApiError<E::Error>> {
+        let response = self.execute(endpoint).await?;
+        ApiResponse::read(response).await?.into_result_t()
     }
 
     /// Returns a resource handle scoped to the application identified by `id`.
@@ -353,14 +415,10 @@ impl Client {
             Error { code: String },
             Ok(ServiceStatus),
         }
-        let endpoint = Endpoint::service_status();
-        let req = self
-            .http_client
-            .request(endpoint.method, self.url(&endpoint.path));
-        let reply = read_reply(req.send().await?, |reply| {
-            matches!(reply, Reply::Error { .. })
-        })
-        .await?;
+        let response = self.execute(GetServiceStatus).await?;
+        let reply =
+            read_reply(response, |reply| matches!(reply, Reply::Error { .. }))
+                .await?;
         match reply {
             Reply::Ok(status) => Ok(status),
             Reply::Error { code } => Err(ApiError::Service {
@@ -377,9 +435,7 @@ impl Client {
     /// not decode, or [`ApiError::Service`] if the token is invalid
     /// ([`AccountErrorCode::InvalidAccessToken`]).
     pub async fn me(&self) -> Result<AccountInfo, ApiError<AccountErrorCode>> {
-        self.request_endpoint::<AccountInfo>(Endpoint::me())
-            .await?
-            .into_result_t()
+        self.send(GetUsersMe).await
     }
 
     /// Uploads a new application from a ZIP archive and returns its metadata.
@@ -409,20 +465,10 @@ impl Client {
         &self,
         bytes: impl Into<Cow<'static, [u8]>>,
     ) -> Result<UploadedApp, ApiError<UploadErrorCode>> {
-        let endpoint = Endpoint::upload_app();
-        let form = Form::new().part(
-            "file",
-            Part::bytes(bytes)
-                .file_name("app.zip")
-                .mime_str("application/zip")
-                .unwrap(),
-        );
-
-        let request = endpoint
-            .request_builder(&self.http_client, &self.base_url)
-            .multipart(form)
-            .build()?;
-        self.execute_request(request).await?.into_result_t()
+        self.send(PostApps {
+            bytes: bytes.into(),
+        })
+        .await
     }
 
     /// Returns all hostnames across every application owned by the account.
@@ -439,9 +485,7 @@ impl Client {
     pub async fn all_domains(
         &self,
     ) -> Result<Vec<AppDomain>, ApiError<NetworkErrorCode>> {
-        self.request_endpoint(Endpoint::app_domains())
-            .await?
-            .into_result_t()
+        self.send(GetAppsDomains).await
     }
 
     /// Returns the account's custom domains grouped by hostname, with the
@@ -461,9 +505,7 @@ impl Client {
     pub async fn load_balancers(
         &self,
     ) -> Result<LoadBalancers, ApiError<NetworkErrorCode>> {
-        self.request_endpoint(Endpoint::app_load_balancers())
-            .await?
-            .into_result_t()
+        self.send(GetAppsLoadBalancers).await
     }
 
     /// Returns the runtime status of every application owned by the account.
@@ -475,9 +517,7 @@ impl Client {
     pub async fn all_apps_status(
         &self,
     ) -> Result<Vec<RuntimeStatsListItem>, ApiError<AppErrorCode>> {
-        self.request_endpoint(Endpoint::all_apps_status(None))
-            .await?
-            .into_result_t()
+        self.send(GetAppsStatus { workspace_id: None }).await
     }
 
     /// Provisions a new managed database and returns its full configuration.
@@ -510,16 +550,13 @@ impl Client {
         r#type: DatabaseType,
         version: String,
     ) -> Result<Database, ApiError<DatabaseErrorCode>> {
-        let endpoint = Endpoint::create_database();
-        let request = endpoint
-            .request_builder(&self.http_client, &self.base_url)
-            .json(&json!({
-                "name": name,
-                "memory": memory,
-                "type": r#type,
-                "version": version}))
-            .build()?;
-        self.execute_request(request).await?.into_result_t()
+        self.send(PostDatabases {
+            name,
+            memory,
+            r#type,
+            version,
+        })
+        .await
     }
 
     /// Returns a summary of the runtime status for every database owned by
@@ -532,9 +569,7 @@ impl Client {
     pub async fn all_database_status(
         &self,
     ) -> Result<Vec<RuntimeStatsListItem>, ApiError<DatabaseErrorCode>> {
-        self.request_endpoint(Endpoint::all_database_status(None))
-            .await?
-            .into_result_t()
+        self.send(GetDatabasesStatus { workspace_id: None }).await
     }
 
     /// Creates a new workspace with the given display name and returns its
@@ -549,12 +584,7 @@ impl Client {
         &self,
         name: String,
     ) -> Result<NewWorkspace, ApiError<WorkspaceErrorCode>> {
-        let endpoint = Endpoint::create_workspace();
-        let request = endpoint
-            .request_builder(&self.http_client, &self.base_url)
-            .json(&json!({"name": name}))
-            .build()?;
-        self.execute_request(request).await?.into_result_t()
+        self.send(PostWorkspaces { name }).await
     }
 
     /// Returns all snapshots owned by the account, optionally filtered by
@@ -572,9 +602,7 @@ impl Client {
         &self,
         scope: Option<SnapshotScope>,
     ) -> Result<Vec<Snapshot>, ApiError<SnapshotErrorCode>> {
-        self.request_endpoint(Endpoint::list_all_snapshots(scope))
-            .await?
-            .into_result_t()
+        self.send(GetUsersSnapshots { scope }).await
     }
 
     /// Returns all workspaces the account belongs to.
@@ -586,8 +614,6 @@ impl Client {
     pub async fn all_workspaces(
         &self,
     ) -> Result<Vec<WorkspaceInfo>, ApiError<WorkspaceErrorCode>> {
-        self.request_endpoint(Endpoint::list_workspaces())
-            .await?
-            .into_result_t()
+        self.send(GetWorkspaces).await
     }
 }

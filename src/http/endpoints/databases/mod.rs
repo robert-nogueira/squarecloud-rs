@@ -1,181 +1,253 @@
 pub mod credentials;
 pub mod snapshots;
 
-use super::Endpoint;
-use crate::types::MetricsRange;
 use reqwest::Method;
+use serde_json::{Map, Value, json};
+
+use crate::{
+    errors::DatabaseErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+    types::{
+        Database, DatabaseInfo, DatabaseMetrics, DatabaseType, MetricsRange,
+        RuntimeStats, RuntimeStatsListItem, RuntimeStatsRaw,
+    },
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/databases",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<PostDatabases>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/databases/status",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<GetDatabasesStatus<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/databases/{database_id}",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<GetDatabase<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "delete",
-    path: "/databases/{database_id}",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<PatchDatabase<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "patch",
-    path: "/databases/{database_id}",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<DeleteDatabase<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/databases/{database_id}/status",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<PostDatabaseStart<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/databases/{database_id}/metrics",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<PostDatabaseStop<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/databases/{database_id}/start",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
-    }
+    EndpointSpec::of::<GetDatabaseStatus<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/databases/{database_id}/stop",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
+    EndpointSpec::of::<GetDatabaseMetrics<'static>>()
+}
+
+pub(crate) struct PostDatabases {
+    pub name: String,
+    pub memory: u32,
+    pub r#type: DatabaseType,
+    pub version: String,
+}
+
+impl Endpoint for PostDatabases {
+    type Data = Database;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/databases";
+
+    fn path(&self) -> String {
+        "/databases".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!({
+            "name": self.name,
+            "memory": self.memory,
+            "type": self.r#type,
+            "version": self.version,
+        }))
     }
 }
 
-#[cfg(feature = "__test-utils")]
-inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/databases/{database_id}/credentials/certificate",
-    domain: "DatabaseErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::DatabaseErrorCode>,
+pub(crate) struct GetDatabasesStatus<'a> {
+    pub workspace_id: Option<&'a str>,
+}
+
+impl Endpoint for GetDatabasesStatus<'_> {
+    type Data = Vec<RuntimeStatsListItem>;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/databases/status";
+
+    fn path(&self) -> String {
+        "/databases/status".to_owned()
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        self.workspace_id
+            .map(|id| ("workspaceId", id.to_owned()))
+            .into_iter()
+            .collect()
     }
 }
 
-impl Endpoint {
-    pub(crate) fn create_database() -> Endpoint {
-        Self::builder("/databases", Method::POST).build()
+pub(crate) struct GetDatabase<'a> {
+    pub database_id: &'a str,
+}
+
+impl Endpoint for GetDatabase<'_> {
+    type Data = DatabaseInfo;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/databases/{database_id}";
+
+    fn path(&self) -> String {
+        format!("/databases/{}", self.database_id)
+    }
+}
+
+/// Sends only the fields that are `Some`.
+pub(crate) struct PatchDatabase<'a> {
+    pub database_id: &'a str,
+    pub name: Option<&'a str>,
+    pub ram: Option<u32>,
+}
+
+impl Endpoint for PatchDatabase<'_> {
+    type Data = NoData;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::PATCH;
+    const PATH: &'static str = "/databases/{database_id}";
+
+    fn path(&self) -> String {
+        format!("/databases/{}", self.database_id)
     }
 
-    pub(crate) fn start_database(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}/start", Method::POST)
-            .param("database_id", database_id)
-            .build()
-    }
-
-    pub(crate) fn stop_database(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}/stop", Method::POST)
-            .param("database_id", database_id)
-            .build()
-    }
-
-    pub(crate) fn all_database_status(workspace_id: Option<&str>) -> Endpoint {
-        let b = Self::builder("/databases/status", Method::GET);
-        match workspace_id {
-            Some(id) => b.query("workspaceId", id).build(),
-            None => b.build(),
+    fn body(self) -> Body {
+        let mut map = Map::new();
+        if let Some(name) = self.name {
+            map.insert("name".to_owned(), Value::String(name.to_owned()));
         }
-    }
-
-    pub(crate) fn database_status(database_id: &str, raw: bool) -> Endpoint {
-        let b = Self::builder("/databases/{database_id}/status", Method::GET)
-            .param("database_id", database_id);
-        if raw {
-            b.query("rawData", "true").build()
-        } else {
-            b.build()
+        if let Some(ram) = self.ram {
+            map.insert("ram".to_owned(), Value::Number(ram.into()));
         }
+        Body::Json(Value::Object(map))
+    }
+}
+
+pub(crate) struct DeleteDatabase<'a> {
+    pub database_id: &'a str,
+}
+
+impl Endpoint for DeleteDatabase<'_> {
+    type Data = NoData;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/databases/{database_id}";
+
+    fn path(&self) -> String {
+        format!("/databases/{}", self.database_id)
+    }
+}
+
+pub(crate) struct PostDatabaseStart<'a> {
+    pub database_id: &'a str,
+}
+
+impl Endpoint for PostDatabaseStart<'_> {
+    type Data = NoData;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/databases/{database_id}/start";
+
+    fn path(&self) -> String {
+        format!("/databases/{}/start", self.database_id)
+    }
+}
+
+pub(crate) struct PostDatabaseStop<'a> {
+    pub database_id: &'a str,
+}
+
+impl Endpoint for PostDatabaseStop<'_> {
+    type Data = NoData;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/databases/{database_id}/stop";
+
+    fn path(&self) -> String {
+        format!("/databases/{}/stop", self.database_id)
+    }
+}
+
+pub(crate) struct GetDatabaseStatus<'a> {
+    pub database_id: &'a str,
+}
+
+impl Endpoint for GetDatabaseStatus<'_> {
+    type Data = RuntimeStats;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/databases/{database_id}/status";
+
+    fn path(&self) -> String {
+        format!("/databases/{}/status", self.database_id)
+    }
+}
+
+/// [`GetDatabaseStatus`] with `?rawData=true`, which answers plain numbers.
+pub(crate) struct GetDatabaseStatusRaw<'a> {
+    pub database_id: &'a str,
+}
+
+impl Endpoint for GetDatabaseStatusRaw<'_> {
+    type Data = RuntimeStatsRaw;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/databases/{database_id}/status";
+
+    fn path(&self) -> String {
+        format!("/databases/{}/status", self.database_id)
     }
 
-    pub(crate) fn database_metrics(
-        database_id: &str,
-        range: Option<MetricsRange>,
-    ) -> Endpoint {
-        let b = Self::builder("/databases/{database_id}/metrics", Method::GET)
-            .param("database_id", database_id);
-        match range {
-            Some(range) => b.query("range", range.as_str()).build(),
-            None => b.build(),
-        }
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![("rawData", "true".to_owned())]
+    }
+}
+
+pub(crate) struct GetDatabaseMetrics<'a> {
+    pub database_id: &'a str,
+    pub range: Option<MetricsRange>,
+}
+
+impl Endpoint for GetDatabaseMetrics<'_> {
+    type Data = Vec<DatabaseMetrics>;
+    type Error = DatabaseErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/databases/{database_id}/metrics";
+
+    fn path(&self) -> String {
+        format!("/databases/{}/metrics", self.database_id)
     }
 
-    pub(crate) fn edit_database(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}", Method::PATCH)
-            .param("database_id", database_id)
-            .build()
-    }
-
-    pub(crate) fn delete_database(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}", Method::DELETE)
-            .param("database_id", database_id)
-            .build()
-    }
-
-    pub(crate) fn get_database_certificate(database_id: &str) -> Endpoint {
-        Self::builder(
-            "/databases/{database_id}/credentials/certificate",
-            Method::GET,
-        )
-        .param("database_id", database_id)
-        .build()
-    }
-
-    pub(crate) fn database_info(database_id: &str) -> Endpoint {
-        Self::builder("/databases/{database_id}", Method::GET)
-            .param("database_id", database_id)
-            .build()
+    fn query(&self) -> Vec<(&'static str, String)> {
+        self.range
+            .map(|range| ("range", range.as_str().to_owned()))
+            .into_iter()
+            .collect()
     }
 }

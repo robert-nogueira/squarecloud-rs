@@ -1,9 +1,9 @@
-use serde_json::json;
-
 use crate::{
-    Endpoint,
     http::{
-        NoData,
+        endpoints::apps::snapshots::{
+            GetAppSnapshots, GetAppSnapshotsRestore, PostAppSnapshots,
+            PostAppSnapshotsRestore,
+        },
         errors::{ApiError, SnapshotErrorCode},
     },
     types::{RestoreStatus, Snapshot, SnapshotReference},
@@ -21,10 +21,7 @@ impl AppResource {
     pub async fn list_snapshots(
         &self,
     ) -> Result<Vec<Snapshot>, ApiError<SnapshotErrorCode>> {
-        self.client
-            .request_endpoint(Endpoint::list_app_snapshots(&self.id))
-            .await?
-            .into_result_t()
+        self.client.send(GetAppSnapshots { app_id: &self.id }).await
     }
 
     /// Triggers a new snapshot of the application's current state.
@@ -40,9 +37,8 @@ impl AppResource {
         &self,
     ) -> Result<SnapshotReference, ApiError<SnapshotErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::app_create_snapshot(&self.id))
-            .await?
-            .into_result_t()
+            .send(PostAppSnapshots { app_id: &self.id })
+            .await
     }
 
     /// Restores the application to a previously saved snapshot.
@@ -69,15 +65,14 @@ impl AppResource {
         snapshot_id: String,
         version_id: String,
     ) -> Result<bool, ApiError<SnapshotErrorCode>> {
-        let endpoint = Endpoint::restore_app_snapshot(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"snapshotId": snapshot_id, "versionId": version_id}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostAppSnapshotsRestore {
+                app_id: &self.id,
+                snapshot_id: &snapshot_id,
+                version_id: &version_id,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Returns the state of the last snapshot restore on this resource.
@@ -98,8 +93,7 @@ impl AppResource {
         &self,
     ) -> Result<RestoreStatus, ApiError<SnapshotErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::app_restore_status(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetAppSnapshotsRestore { app_id: &self.id })
+            .await
     }
 }

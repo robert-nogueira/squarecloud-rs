@@ -96,7 +96,13 @@ async fn all_spec_error_codes_are_catalogued() {
     let implemented: HashMap<(String, String), &'static EndpointSpec> =
         inventory::iter::<EndpointSpec>()
             .map(|spec| {
-                (route_key(spec.method, &format!("/v2{}", spec.path)), spec)
+                (
+                    route_key(
+                        &spec.method.as_str().to_ascii_lowercase(),
+                        &format!("/v2{}", spec.path),
+                    ),
+                    spec,
+                )
             })
             .collect();
 

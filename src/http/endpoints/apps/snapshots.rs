@@ -1,68 +1,100 @@
-use super::Endpoint;
 use reqwest::Method;
+use serde_json::json;
+
+use crate::{
+    errors::SnapshotErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+    types::{RestoreStatus, Snapshot, SnapshotReference},
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/snapshots",
-    domain: "SnapshotErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::SnapshotErrorCode>,
-    }
+    EndpointSpec::of::<GetAppSnapshots<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/snapshots",
-    domain: "SnapshotErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::SnapshotErrorCode>,
-    }
+    EndpointSpec::of::<PostAppSnapshots<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/snapshots/restore",
-    domain: "SnapshotErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::SnapshotErrorCode>,
-    }
+    EndpointSpec::of::<PostAppSnapshotsRestore<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/snapshots/restore",
-    domain: "SnapshotErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::SnapshotErrorCode>,
+    EndpointSpec::of::<GetAppSnapshotsRestore<'static>>()
+}
+
+pub(crate) struct GetAppSnapshots<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppSnapshots<'_> {
+    type Data = Vec<Snapshot>;
+    type Error = SnapshotErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/snapshots";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/snapshots", self.app_id)
     }
 }
 
-impl Endpoint {
-    pub(crate) fn list_app_snapshots(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/snapshots", Method::GET)
-            .param("app_id", app_id)
-            .build()
+pub(crate) struct PostAppSnapshots<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for PostAppSnapshots<'_> {
+    type Data = SnapshotReference;
+    type Error = SnapshotErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/snapshots";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/snapshots", self.app_id)
+    }
+}
+
+pub(crate) struct PostAppSnapshotsRestore<'a> {
+    pub app_id: &'a str,
+    pub snapshot_id: &'a str,
+    pub version_id: &'a str,
+}
+
+impl Endpoint for PostAppSnapshotsRestore<'_> {
+    type Data = NoData;
+    type Error = SnapshotErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/snapshots/restore";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/snapshots/restore", self.app_id)
     }
 
-    pub(crate) fn app_create_snapshot(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/snapshots", Method::POST)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({
+            "snapshotId": self.snapshot_id,
+            "versionId": self.version_id,
+        }))
     }
+}
 
-    pub(crate) fn restore_app_snapshot(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/snapshots/restore", Method::POST)
-            .param("app_id", app_id)
-            .build()
-    }
+pub(crate) struct GetAppSnapshotsRestore<'a> {
+    pub app_id: &'a str,
+}
 
-    pub(crate) fn app_restore_status(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/snapshots/restore", Method::GET)
-            .param("app_id", app_id)
-            .build()
+impl Endpoint for GetAppSnapshotsRestore<'_> {
+    type Data = RestoreStatus;
+    type Error = SnapshotErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/snapshots/restore";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/snapshots/restore", self.app_id)
     }
 }

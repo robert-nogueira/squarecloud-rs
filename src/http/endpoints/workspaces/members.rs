@@ -1,60 +1,144 @@
-use super::Endpoint;
 use reqwest::Method;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
 
-#[cfg(feature = "__test-utils")]
-inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/workspaces/members/code",
-    domain: "MemberErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::MemberErrorCode>,
-    }
+use crate::{
+    errors::MemberErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+};
+
+#[derive(Deserialize)]
+pub(crate) struct InviteCode {
+    pub code: String,
 }
 
 #[cfg(feature = "__test-utils")]
-inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/workspaces/members",
-    domain: "MemberErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::MemberErrorCode>,
-    }
-}
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "delete",
-    path: "/workspaces/members",
-    domain: "MemberErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::MemberErrorCode>,
-    }
+    EndpointSpec::of::<GetWorkspaceMembersCode>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "patch",
-    path: "/workspaces/members",
-    domain: "MemberErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::MemberErrorCode>,
+    EndpointSpec::of::<PostWorkspaceMembers<'static>>()
+}
+#[cfg(feature = "__test-utils")]
+inventory::submit! {
+    EndpointSpec::of::<PatchWorkspaceMembers<'static>>()
+}
+#[cfg(feature = "__test-utils")]
+inventory::submit! {
+    EndpointSpec::of::<DeleteWorkspaceMembers<'static>>()
+}
+
+pub(crate) struct GetWorkspaceMembersCode;
+
+impl Endpoint for GetWorkspaceMembersCode {
+    type Data = InviteCode;
+    type Error = MemberErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/workspaces/members/code";
+
+    fn path(&self) -> String {
+        "/workspaces/members/code".to_owned()
     }
 }
 
-impl Endpoint {
-    pub(crate) fn get_workspace_invite() -> Endpoint {
-        Self::builder("/workspaces/members/code", Method::GET).build()
+/// `group` is sent as given: a group name or a serialized
+/// [`MemberGroup`](crate::types::MemberGroup). `expires_at` is RFC 3339.
+pub(crate) struct PostWorkspaceMembers<'a> {
+    pub workspace_id: &'a str,
+    pub code: &'a str,
+    pub group: Value,
+    pub expires_at: Option<String>,
+}
+
+impl Endpoint for PostWorkspaceMembers<'_> {
+    type Data = NoData;
+    type Error = MemberErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/workspaces/members";
+
+    fn path(&self) -> String {
+        "/workspaces/members".to_owned()
     }
 
-    pub(crate) fn workspace_invite_member() -> Endpoint {
-        Self::builder("/workspaces/members", Method::POST).build()
+    fn body(self) -> Body {
+        let mut body = json!({
+            "workspaceId": self.workspace_id,
+            "code": self.code,
+            "group": self.group,
+        });
+        if let Some(expires_at) = self.expires_at {
+            body["expires_at"] = expires_at.into();
+        }
+        Body::Json(body)
+    }
+}
+
+/// Sends only the fields that are `Some`; an `expires_at` of `Some(None)`
+/// clears the deadline.
+pub(crate) struct PatchWorkspaceMembers<'a> {
+    pub workspace_id: &'a str,
+    pub member_id: &'a str,
+    pub group: Option<Value>,
+    pub alerts: Option<bool>,
+    pub expires_at: Option<Option<String>>,
+}
+
+impl Endpoint for PatchWorkspaceMembers<'_> {
+    type Data = NoData;
+    type Error = MemberErrorCode;
+    const METHOD: Method = Method::PATCH;
+    const PATH: &'static str = "/workspaces/members";
+
+    fn path(&self) -> String {
+        "/workspaces/members".to_owned()
     }
 
-    pub(crate) fn remove_workspace_member() -> Endpoint {
-        Self::builder("/workspaces/members", Method::DELETE).build()
+    fn body(self) -> Body {
+        let mut body = Map::new();
+        body.insert("workspaceId".into(), self.workspace_id.into());
+        body.insert("memberId".into(), self.member_id.into());
+        if let Some(group) = self.group {
+            body.insert("group".into(), group);
+        }
+        if let Some(alerts) = self.alerts {
+            body.insert("alerts".into(), alerts.into());
+        }
+        if let Some(expires_at) = self.expires_at {
+            body.insert(
+                "expires_at".into(),
+                expires_at.map_or(Value::Null, Value::String),
+            );
+        }
+        Body::Json(Value::Object(body))
+    }
+}
+
+pub(crate) struct DeleteWorkspaceMembers<'a> {
+    pub workspace_id: &'a str,
+    pub member_id: &'a str,
+}
+
+impl Endpoint for DeleteWorkspaceMembers<'_> {
+    type Data = NoData;
+    type Error = MemberErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/workspaces/members";
+
+    fn path(&self) -> String {
+        "/workspaces/members".to_owned()
     }
 
-    pub(crate) fn workspace_change_member_permissions() -> Endpoint {
-        Self::builder("/workspaces/members", Method::PATCH).build()
+    fn body(self) -> Body {
+        Body::Json(json!({
+            "workspaceId": self.workspace_id,
+            "memberId": self.member_id,
+        }))
     }
 }

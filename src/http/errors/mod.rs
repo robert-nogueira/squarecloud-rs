@@ -38,6 +38,10 @@ pub trait ServiceErrorCode:
     + serde::Serialize
     + serde::de::DeserializeOwned
 {
+    /// The enum's name, for contract test reports.
+    #[doc(hidden)]
+    const NAME: &'static str;
+
     /// Parses a raw wire code (e.g. `"APP_NOT_FOUND"`) into this enum.
     ///
     /// Codes this enum does not recognise land in its `Unknown` variant

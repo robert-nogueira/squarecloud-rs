@@ -1,9 +1,9 @@
-use serde_json::json;
-
 use crate::{
-    Endpoint,
     http::{
-        NoData,
+        endpoints::databases::snapshots::{
+            GetDatabaseSnapshots, GetDatabaseSnapshotsRestore,
+            PostDatabaseSnapshots, PostDatabaseSnapshotsRestore,
+        },
         errors::{ApiError, SnapshotErrorCode},
     },
     types::{RestoreStatus, Snapshot, SnapshotReference},
@@ -22,9 +22,10 @@ impl DatabaseResource {
         &self,
     ) -> Result<Vec<Snapshot>, ApiError<SnapshotErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::list_database_snapshots(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetDatabaseSnapshots {
+                database_id: &self.id,
+            })
+            .await
     }
 
     /// Takes a new snapshot of the database and returns a reference to it.
@@ -40,9 +41,10 @@ impl DatabaseResource {
         &self,
     ) -> Result<SnapshotReference, ApiError<SnapshotErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::create_database_snapshot(&self.id))
-            .await?
-            .into_result_t()
+            .send(PostDatabaseSnapshots {
+                database_id: &self.id,
+            })
+            .await
     }
 
     /// Restores the database to the state captured in the specified snapshot.
@@ -69,15 +71,14 @@ impl DatabaseResource {
         snapshot_id: String,
         version_id: String,
     ) -> Result<bool, ApiError<SnapshotErrorCode>> {
-        let endpoint = Endpoint::restore_database_snapshot(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"snapshotId": snapshot_id, "versionId": version_id}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostDatabaseSnapshotsRestore {
+                database_id: &self.id,
+                snapshot_id: &snapshot_id,
+                version_id: &version_id,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Returns the state of the last snapshot restore on this resource.
@@ -98,8 +99,9 @@ impl DatabaseResource {
         &self,
     ) -> Result<RestoreStatus, ApiError<SnapshotErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::database_restore_status(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetDatabaseSnapshotsRestore {
+                database_id: &self.id,
+            })
+            .await
     }
 }

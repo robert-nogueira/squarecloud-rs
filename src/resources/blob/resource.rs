@@ -1,14 +1,13 @@
 use std::borrow::Cow;
 
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
-
-use reqwest::multipart::{Form, Part};
-
 use crate::{
-    Endpoint,
     http::{
-        ApiResponse, Client, NoData,
+        Client,
+        endpoints::blob::{
+            DeleteObject, DeleteObjects, GetAccountStats, GetObjects,
+            GetObjectsByToken, GetObjectsDownload, GetObjectsInfo,
+            PatchObjects, PostObjects, PostObjectsCopy,
+        },
         errors::{ApiError, BlobErrorCode},
     },
     types::{
@@ -83,19 +82,14 @@ impl BlobResource {
         bytes: impl Into<Cow<'static, [u8]>>,
         options: BlobUploadOptions,
     ) -> Result<BlobObject, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_upload(name, &options);
-        let form = Form::new().part(
-            "file",
-            Part::bytes(bytes).file_name(base_name(file_name).to_string()),
-        );
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .multipart(form)
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PostObjects {
+                name,
+                file_name: base_name(file_name),
+                bytes: bytes.into(),
+                options: &options,
+            })
+            .await
     }
 
     /// Lists objects stored in blob storage.
@@ -117,14 +111,12 @@ impl BlobResource {
         prefix: Option<&str>,
         continuation_token: Option<&str>,
     ) -> Result<BlobObjectList, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_list(prefix, continuation_token);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(GetObjectsByToken {
+                prefix,
+                continuation_token,
+            })
+            .await
     }
 
     /// Deletes a stored object by its key or ID.
@@ -140,17 +132,10 @@ impl BlobResource {
         &self,
         object: &str,
     ) -> Result<bool, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_delete(object);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(DeleteObject { object })
+            .await
+            .map(|_| true)
     }
 
     /// Lists one page of objects with the filters in `options`; see
@@ -166,14 +151,7 @@ impl BlobResource {
         &self,
         options: BlobListOptions,
     ) -> Result<BlobObjectList, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_list_with(&options);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(GetObjects { options: &options }).await
     }
 
     /// Deletes up to 100 objects in one request; a repeated id counts once.
@@ -202,16 +180,8 @@ impl BlobResource {
             }
         }
         let objects = unique.as_slice();
-        let endpoint = Endpoint::blob_delete_many(objects);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        let response: ApiResponse<Option<BlobDeleteResult>> =
-            self.client.execute_request(request).await?;
-        match (response.into_result_t(), objects) {
+        let response = self.client.send(DeleteObjects { objects }).await;
+        match (response, objects) {
             (Ok(Some(result)), _) => Ok(result),
             (Ok(None), _) => Ok(BlobDeleteResult {
                 deleted: objects.iter().map(|id| id.to_string()).collect(),
@@ -242,14 +212,7 @@ impl BlobResource {
         &self,
         object: &str,
     ) -> Result<BlobObjectInfo, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_info(object);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(GetObjectsInfo { object }).await
     }
 
     /// Applies `update` to up to 50 objects, without uploading them again.
@@ -271,40 +234,8 @@ impl BlobResource {
         objects: &[&str],
         update: BlobUpdate,
     ) -> Result<Vec<BlobUpdateResult>, ApiError<BlobErrorCode>> {
-        #[derive(Deserialize)]
-        struct Results {
-            results: Vec<BlobUpdateResult>,
-        }
-        let mut body = Map::new();
-        match objects {
-            [only] => body.insert("object".into(), (*only).into()),
-            _ => body.insert("objects".into(), json!(objects)),
-        };
-        if let Some(private) = update.private {
-            body.insert("private".into(), private.into());
-        }
-        if let Some(expiry) = update.expiry {
-            body.insert("expire".into(), json!(expiry.map(|e| e.to_query())));
-        }
-        if let Some(cache) = update.cache_control {
-            body.insert("cache_control".into(), json!(cache));
-        }
-        if let Some(disposition) = update.disposition {
-            body.insert("disposition".into(), json!(disposition));
-        }
-        if let Some(metadata) = update.metadata {
-            body.insert("metadata".into(), json!(metadata));
-        }
-        let endpoint = Endpoint::blob_update(Value::Object(body));
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        let response: ApiResponse<Results> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.results)
+        let reply = self.client.send(PatchObjects { objects, update }).await?;
+        Ok(reply.results)
     }
 
     /// Copies `source` on the server, without downloading it. With
@@ -324,39 +255,7 @@ impl BlobResource {
         source: &str,
         to: BlobCopy,
     ) -> Result<BlobCopied, ApiError<BlobErrorCode>> {
-        let mut destination = Map::new();
-        destination.insert("name".into(), to.name.into());
-        if let Some(prefix) = to.prefix {
-            destination.insert("prefix".into(), prefix.into());
-        }
-        if let Some(private) = to.private {
-            destination.insert("private".into(), private.into());
-        }
-        if let Some(expiry) = to.expiry {
-            destination
-                .insert("expire".into(), json!(expiry.map(|e| e.to_query())));
-        }
-        if let Some(on) = to.security_hash {
-            destination.insert("security_hash".into(), on.into());
-        }
-        let mut body = json!({
-            "source": source,
-            "destination": destination,
-        });
-        if to.move_source {
-            body["move"] = true.into();
-        }
-        if to.overwrite {
-            body["overwrite"] = true.into();
-        }
-        let endpoint = Endpoint::blob_copy(body);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(PostObjectsCopy { source, to }).await
     }
 
     /// Returns a link to read `object`: a temporary link (60 seconds to 24
@@ -379,14 +278,12 @@ impl BlobResource {
         object: &str,
         options: BlobDownloadOptions,
     ) -> Result<BlobDownloadLink, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_download(object, &options);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(GetObjectsDownload {
+                object,
+                options: &options,
+            })
+            .await
     }
 
     /// Returns usage, plan, and billing statistics for the blob storage
@@ -397,14 +294,7 @@ impl BlobResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn stats(&self) -> Result<BlobStats, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_stats();
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(GetAccountStats).await
     }
 }
 

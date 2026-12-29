@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 
-use serde_json::json;
-
-use crate::{
-    Endpoint,
-    http::errors::{ApiError, EnvErrorCode},
+use crate::http::{
+    endpoints::apps::envs::{
+        DeleteAppEnvs, GetAppEnvs, PostAppEnvs, PutAppEnvs,
+    },
+    errors::{ApiError, EnvErrorCode},
 };
 
 use super::AppResource;
@@ -19,10 +19,7 @@ impl AppResource {
     pub async fn list_envs(
         &self,
     ) -> Result<HashMap<String, String>, ApiError<EnvErrorCode>> {
-        self.client
-            .request_endpoint(Endpoint::list_app_envs(&self.id))
-            .await?
-            .into_result_t()
+        self.client.send(GetAppEnvs { app_id: &self.id }).await
     }
 
     /// Adds or updates the given environment variables without affecting any
@@ -45,12 +42,12 @@ impl AppResource {
         &self,
         envs: &HashMap<String, String>,
     ) -> Result<HashMap<String, String>, ApiError<EnvErrorCode>> {
-        let endpoint = Endpoint::post_app_envs(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"envs": envs}))
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PostAppEnvs {
+                app_id: &self.id,
+                envs,
+            })
+            .await
     }
 
     /// Replaces all environment variables with exactly the given map.
@@ -72,12 +69,12 @@ impl AppResource {
         &self,
         envs: &HashMap<String, String>,
     ) -> Result<HashMap<String, String>, ApiError<EnvErrorCode>> {
-        let endpoint = Endpoint::overwrite_app_envs(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"envs": envs}))
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PutAppEnvs {
+                app_id: &self.id,
+                envs,
+            })
+            .await
     }
 
     /// Deletes the environment variables whose keys are listed in `envs`.
@@ -99,11 +96,11 @@ impl AppResource {
         &self,
         envs: &[String],
     ) -> Result<HashMap<String, String>, ApiError<EnvErrorCode>> {
-        let endpoint = Endpoint::delete_app_envs(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"envs": envs}))
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(DeleteAppEnvs {
+                app_id: &self.id,
+                keys: envs,
+            })
+            .await
     }
 }

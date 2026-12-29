@@ -1,11 +1,14 @@
 use jiff::Timestamp;
 use serde::Deserialize;
-use serde_json::json;
 
 use crate::{
-    Endpoint,
     http::{
-        NoData,
+        endpoints::apps::network::{
+            GetAppNetworkAnalytics, GetAppNetworkDns, GetAppNetworkErrors,
+            GetAppNetworkLogs, GetAppNetworkOutbound,
+            GetAppNetworkPerformance, PostAppNetworkCustom,
+            PostAppNetworkPurgeCache,
+        },
         errors::{ApiError, NetworkErrorCode, ServiceErrorCode},
         read_reply,
     },
@@ -70,14 +73,13 @@ impl AppResource {
         filters: AnalyticsFilters,
     ) -> Result<Analytics, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::get_app_analytics(
-                &self.id,
-                &query_time(start.into()),
-                &query_time(end.into()),
-                &filters,
-            ))
-            .await?
-            .into_result_t()
+            .send(GetAppNetworkAnalytics {
+                app_id: &self.id,
+                start: query_time(start.into()),
+                end: query_time(end.into()),
+                filters: &filters,
+            })
+            .await
     }
 
     /// Returns the DNS records the caller must configure at their domain
@@ -99,9 +101,8 @@ impl AppResource {
         &self,
     ) -> Result<Vec<DnsRecord>, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::get_app_dns_records(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetAppNetworkDns { app_id: &self.id })
+            .await
     }
 
     /// Associates a custom domain with the application.
@@ -126,15 +127,13 @@ impl AppResource {
         &self,
         custom: &str,
     ) -> Result<bool, ApiError<NetworkErrorCode>> {
-        let endpoint = Endpoint::set_app_custom_domain(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"custom": custom}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostAppNetworkCustom {
+                app_id: &self.id,
+                custom,
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Attaches the custom domain `custom` to the application, or returns
@@ -172,12 +171,13 @@ impl AppResource {
                 record: Option<serde_json::Value>,
             },
         }
-        let endpoint = Endpoint::set_app_custom_domain(&self.id);
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({"custom": custom}))
-            .build()?;
-        let response = self.client.http_client.execute(request).await?;
+        let response = self
+            .client
+            .execute(PostAppNetworkCustom {
+                app_id: &self.id,
+                custom,
+            })
+            .await?;
         let reply =
             read_reply(response, |reply| matches!(reply, Reply::Error { .. }))
                 .await?;
@@ -219,14 +219,13 @@ impl AppResource {
         end: impl Into<Timestamp>,
     ) -> Result<NetworkErrors, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::network_errors(
-                &self.id,
+            .send(GetAppNetworkErrors {
+                app_id: &self.id,
+                start: query_time(start.into()),
+                end: query_time(end.into()),
                 include_4xx,
-                &query_time(start.into()),
-                &query_time(end.into()),
-            ))
-            .await?
-            .into_result_t()
+            })
+            .await
     }
 
     /// Returns edge-network request logs for the application.
@@ -248,13 +247,12 @@ impl AppResource {
         end: impl Into<Timestamp>,
     ) -> Result<Vec<NetworkLogEntry>, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::network_logs(
-                &self.id,
-                &query_time(start.into()),
-                &query_time(end.into()),
-            ))
-            .await?
-            .into_result_t()
+            .send(GetAppNetworkLogs {
+                app_id: &self.id,
+                start: query_time(start.into()),
+                end: query_time(end.into()),
+            })
+            .await
     }
 
     /// Returns who the application connected to in the last 15 minutes, one
@@ -273,9 +271,8 @@ impl AppResource {
         &self,
     ) -> Result<OutboundConnections, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::network_outbound(&self.id))
-            .await?
-            .into_result_t()
+            .send(GetAppNetworkOutbound { app_id: &self.id })
+            .await
     }
 
     /// Returns edge-network latency performance analytics for the application.
@@ -298,13 +295,12 @@ impl AppResource {
         end: impl Into<Timestamp>,
     ) -> Result<NetworkPerformance, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::network_performance(
-                &self.id,
-                &query_time(start.into()),
-                &query_time(end.into()),
-            ))
-            .await?
-            .into_result_t()
+            .send(GetAppNetworkPerformance {
+                app_id: &self.id,
+                start: query_time(start.into()),
+                end: query_time(end.into()),
+            })
+            .await
     }
 
     /// Purges the edge cache for the application.
@@ -319,8 +315,8 @@ impl AppResource {
         &self,
     ) -> Result<bool, ApiError<NetworkErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::purge_edge_cache(&self.id))
-            .await?
-            .into_bool_result()
+            .send(PostAppNetworkPurgeCache { app_id: &self.id })
+            .await
+            .map(|_| true)
     }
 }

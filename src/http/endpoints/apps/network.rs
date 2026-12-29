@@ -1,170 +1,214 @@
-use super::Endpoint;
 use reqwest::Method;
+use serde_json::json;
 
-use crate::types::AnalyticsFilters;
+use crate::{
+    errors::NetworkErrorCode,
+    http::{
+        NoData,
+        endpoints::{Body, Endpoint},
+    },
+    types::{
+        Analytics, AnalyticsFilters, DnsRecord, NetworkErrors,
+        NetworkLogEntry, NetworkPerformance, OutboundConnections,
+    },
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
 
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/network/outbound",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<GetAppNetworkDns<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/network/dns",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<GetAppNetworkAnalytics<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/network/analytics",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<PostAppNetworkCustom<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/network/custom",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<PostAppNetworkPurgeCache<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "post",
-    path: "/apps/{app_id}/network/purge_cache",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<GetAppNetworkOutbound<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/network/logs",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<GetAppNetworkLogs<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/network/errors",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
-    }
+    EndpointSpec::of::<GetAppNetworkErrors<'static>>()
 }
-
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/apps/{app_id}/network/performance",
-    domain: "NetworkErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::NetworkErrorCode>,
+    EndpointSpec::of::<GetAppNetworkPerformance<'static>>()
+}
+
+pub(crate) struct GetAppNetworkDns<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppNetworkDns<'_> {
+    type Data = Vec<DnsRecord>;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/network/dns";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/dns", self.app_id)
     }
 }
 
-impl Endpoint {
-    pub(crate) fn get_app_dns_records(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/network/dns", Method::GET)
-            .param("app_id", app_id)
-            .build()
+/// `start` and `end` are RFC 3339 timestamps; filters left unset are not sent.
+pub(crate) struct GetAppNetworkAnalytics<'a> {
+    pub app_id: &'a str,
+    pub start: String,
+    pub end: String,
+    pub filters: &'a AnalyticsFilters,
+}
+
+impl Endpoint for GetAppNetworkAnalytics<'_> {
+    type Data = Analytics;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/network/analytics";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/analytics", self.app_id)
     }
 
-    pub(crate) fn get_app_analytics(
-        app_id: &str,
-        start: &str,
-        end: &str,
-        filters: &AnalyticsFilters,
-    ) -> Endpoint {
-        let mut b =
-            Self::builder("/apps/{app_id}/network/analytics", Method::GET)
-                .param("app_id", app_id)
-                .query("start", start)
-                .query("end", end);
-        for (name, value) in filters.entries() {
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let mut query =
+            vec![("start", self.start.clone()), ("end", self.end.clone())];
+        for (name, value) in self.filters.entries() {
             if let Some(value) = value {
-                b = b.query(name, value);
+                query.push((name, value.to_owned()));
             }
         }
-        b.build()
+        query
+    }
+}
+
+pub(crate) struct PostAppNetworkCustom<'a> {
+    pub app_id: &'a str,
+    pub custom: &'a str,
+}
+
+impl Endpoint for PostAppNetworkCustom<'_> {
+    type Data = NoData;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/network/custom";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/custom", self.app_id)
     }
 
-    pub(crate) fn set_app_custom_domain(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/network/custom", Method::POST)
-            .param("app_id", app_id)
-            .build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "custom": self.custom }))
+    }
+}
+
+pub(crate) struct PostAppNetworkPurgeCache<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for PostAppNetworkPurgeCache<'_> {
+    type Data = NoData;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/apps/{app_id}/network/purge_cache";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/purge_cache", self.app_id)
+    }
+}
+
+pub(crate) struct GetAppNetworkOutbound<'a> {
+    pub app_id: &'a str,
+}
+
+impl Endpoint for GetAppNetworkOutbound<'_> {
+    type Data = OutboundConnections;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/network/outbound";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/outbound", self.app_id)
+    }
+}
+
+pub(crate) struct GetAppNetworkLogs<'a> {
+    pub app_id: &'a str,
+    pub start: String,
+    pub end: String,
+}
+
+impl Endpoint for GetAppNetworkLogs<'_> {
+    type Data = Vec<NetworkLogEntry>;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/network/logs";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/logs", self.app_id)
     }
 
-    pub(crate) fn purge_edge_cache(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/network/purge_cache", Method::POST)
-            .param("app_id", app_id)
-            .build()
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![("start", self.start.clone()), ("end", self.end.clone())]
+    }
+}
+
+pub(crate) struct GetAppNetworkErrors<'a> {
+    pub app_id: &'a str,
+    pub start: String,
+    pub end: String,
+    pub include_4xx: bool,
+}
+
+impl Endpoint for GetAppNetworkErrors<'_> {
+    type Data = NetworkErrors;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/network/errors";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/errors", self.app_id)
     }
 
-    pub(crate) fn network_outbound(app_id: &str) -> Endpoint {
-        Self::builder("/apps/{app_id}/network/outbound", Method::GET)
-            .param("app_id", app_id)
-            .build()
-    }
-
-    pub(crate) fn network_logs(
-        app_id: &str,
-        start: &str,
-        end: &str,
-    ) -> Endpoint {
-        Self::builder("/apps/{app_id}/network/logs", Method::GET)
-            .param("app_id", app_id)
-            .query("start", start)
-            .query("end", end)
-            .build()
-    }
-
-    pub(crate) fn network_errors(
-        app_id: &str,
-        include_4xx: bool,
-        start: &str,
-        end: &str,
-    ) -> Endpoint {
-        let mut b =
-            Self::builder("/apps/{app_id}/network/errors", Method::GET)
-                .param("app_id", app_id)
-                .query("start", start)
-                .query("end", end);
-        if include_4xx {
-            b = b.query("include_4xx", "true");
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let mut query =
+            vec![("start", self.start.clone()), ("end", self.end.clone())];
+        if self.include_4xx {
+            query.push(("include_4xx", "true".to_owned()));
         }
-        b.build()
+        query
+    }
+}
+
+pub(crate) struct GetAppNetworkPerformance<'a> {
+    pub app_id: &'a str,
+    pub start: String,
+    pub end: String,
+}
+
+impl Endpoint for GetAppNetworkPerformance<'_> {
+    type Data = NetworkPerformance;
+    type Error = NetworkErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/apps/{app_id}/network/performance";
+
+    fn path(&self) -> String {
+        format!("/apps/{}/network/performance", self.app_id)
     }
 
-    pub(crate) fn network_performance(
-        app_id: &str,
-        start: &str,
-        end: &str,
-    ) -> Endpoint {
-        Self::builder("/apps/{app_id}/network/performance", Method::GET)
-            .param("app_id", app_id)
-            .query("start", start)
-            .query("end", end)
-            .build()
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![("start", self.start.clone()), ("end", self.end.clone())]
     }
 }

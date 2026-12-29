@@ -1,13 +1,13 @@
 use std::borrow::Cow;
 
 use jiff::{SignedDuration, Timestamp};
-use reqwest::{Body, header::CONTENT_TYPE};
-use serde::Deserialize;
 
 use crate::{
-    Endpoint,
     http::{
-        ApiResponse, NoData,
+        endpoints::blob::{
+            DeleteObjectsChunked, GetObjectsChunked, GetObjectsChunkedOpen,
+            PatchObjectsChunked, PostObjectsChunked, PutObjectsChunked,
+        },
         errors::{ApiError, BlobErrorCode},
     },
     types::{
@@ -74,18 +74,13 @@ impl BlobResource {
         file_name: &str,
         options: BlobUploadOptions,
     ) -> Result<BlobChunkedUpload, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_chunked_init(
-            name,
-            super::resource::base_name(file_name),
-            &options,
-        );
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PostObjectsChunked {
+                name,
+                file_name: super::resource::base_name(file_name),
+                options: &options,
+            })
+            .await
     }
 
     /// Sends part number `part` (1 to 2048) of an open upload.
@@ -109,20 +104,13 @@ impl BlobResource {
         part: u32,
         bytes: impl Into<Cow<'static, [u8]>>,
     ) -> Result<BlobChunkPart, ApiError<BlobErrorCode>> {
-        let body = match bytes.into() {
-            Cow::Borrowed(slice) => Body::from(slice),
-            Cow::Owned(vec) => Body::from(vec),
-        };
-        let endpoint = Endpoint::blob_chunked_part(upload, part);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .header(CONTENT_TYPE, "application/octet-stream")
-            .body(body)
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PutObjectsChunked {
+                upload,
+                part,
+                bytes: bytes.into(),
+            })
+            .await
     }
 
     /// Returns the parts of an open upload already stored, to resume it by
@@ -138,14 +126,7 @@ impl BlobResource {
         &self,
         upload: &str,
     ) -> Result<BlobChunkedStatus, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_chunked_status(upload);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(GetObjectsChunked { upload }).await
     }
 
     /// Assembles the parts sent into the final object, which then counts
@@ -166,14 +147,7 @@ impl BlobResource {
         &self,
         upload: &str,
     ) -> Result<BlobCompletedUpload, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_chunked_complete(upload);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(PatchObjectsChunked { upload }).await
     }
 
     /// Cancels an open upload and discards its parts. Aborting an upload
@@ -190,17 +164,10 @@ impl BlobResource {
         &self,
         upload: &str,
     ) -> Result<bool, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_chunked_abort(upload);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(DeleteObjectsChunked { upload })
+            .await
+            .map(|_| true)
     }
 
     /// Lists the account's open chunked uploads, with the token to resume or
@@ -213,20 +180,8 @@ impl BlobResource {
     pub async fn open_uploads(
         &self,
     ) -> Result<Vec<BlobOpenUpload>, ApiError<BlobErrorCode>> {
-        #[derive(Deserialize)]
-        struct Open {
-            uploads: Vec<BlobOpenUpload>,
-        }
-        let endpoint = Endpoint::blob_chunked_open();
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        let response: ApiResponse<Open> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.uploads)
+        let open = self.client.send(GetObjectsChunkedOpen).await?;
+        Ok(open.uploads)
     }
 
     /// Uploads `bytes` through a chunked upload: opens it, sends 16 MiB

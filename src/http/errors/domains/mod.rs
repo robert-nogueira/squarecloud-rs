@@ -12,6 +12,7 @@ macro_rules! impl_service_error_code {
     ($ty:ty) => {
         impl crate::http::errors::sealed::Sealed for $ty {}
         impl crate::http::errors::ServiceErrorCode for $ty {
+            const NAME: &'static str = stringify!($ty);
             fn is_unknown(&self) -> bool {
                 matches!(self, Self::Unknown(_))
             }

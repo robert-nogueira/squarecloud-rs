@@ -1,9 +1,9 @@
-use serde::Deserialize;
-
 use crate::{
-    Endpoint,
     http::{
-        ApiResponse, NoData,
+        endpoints::blob::{
+            DeleteShares, GetAccountSettings, GetS3Credentials, GetShares,
+            PostShares, PostUploadTokens, PutAccountSettings,
+        },
         errors::{ApiError, BlobErrorCode},
     },
     types::{
@@ -13,11 +13,6 @@ use crate::{
 };
 
 use super::BlobResource;
-
-#[derive(Deserialize)]
-struct Rules {
-    rules: Vec<BlobPrefixRule>,
-}
 
 impl BlobResource {
     /// Returns the account's rules per prefix: defaults and limits for the
@@ -30,16 +25,8 @@ impl BlobResource {
     pub async fn rules(
         &self,
     ) -> Result<Vec<BlobPrefixRule>, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_rules();
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        let response: ApiResponse<Rules> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.rules)
+        let reply = self.client.send(GetAccountSettings).await?;
+        Ok(reply.rules)
     }
 
     /// Saves `rules` in place of the account's current ones, and returns
@@ -60,16 +47,8 @@ impl BlobResource {
         &self,
         rules: &[BlobRule],
     ) -> Result<Vec<BlobPrefixRule>, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_set_rules(rules);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        let response: ApiResponse<Rules> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.rules)
+        let reply = self.client.send(PutAccountSettings { rules }).await?;
+        Ok(reply.rules)
     }
 
     /// Creates a short-lived upload token, so a browser can upload straight
@@ -86,14 +65,7 @@ impl BlobResource {
         &self,
         token: BlobUploadToken,
     ) -> Result<BlobUploadTokenCreated, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_upload_token(&token);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(PostUploadTokens { token: &token }).await
     }
 
     /// Creates a share link for `object` (its id), revocable with
@@ -113,14 +85,12 @@ impl BlobResource {
         object: &str,
         options: BlobShareOptions,
     ) -> Result<BlobShare, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_share_create(object, &options);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client
+            .send(PostShares {
+                object,
+                options: &options,
+            })
+            .await
     }
 
     /// Lists the account's share links still valid.
@@ -132,20 +102,8 @@ impl BlobResource {
     pub async fn shares(
         &self,
     ) -> Result<Vec<BlobShareInfo>, ApiError<BlobErrorCode>> {
-        #[derive(Deserialize)]
-        struct Shares {
-            shares: Vec<BlobShareInfo>,
-        }
-        let endpoint = Endpoint::blob_shares();
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        let response: ApiResponse<Shares> =
-            self.client.execute_request(request).await?;
-        Ok(response.into_result_t()?.shares)
+        let reply = self.client.send(GetShares).await?;
+        Ok(reply.shares)
     }
 
     /// Revokes a share link by its id: the link answers `404` from then
@@ -161,17 +119,7 @@ impl BlobResource {
         &self,
         id: &str,
     ) -> Result<bool, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_share_revoke(id);
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+        self.client.send(DeleteShares { id }).await.map(|_| true)
     }
 
     /// Returns the S3 key pair of the API key, to use S3 tools with Blob
@@ -187,13 +135,6 @@ impl BlobResource {
     pub async fn s3_credentials(
         &self,
     ) -> Result<BlobS3Credentials, ApiError<BlobErrorCode>> {
-        let endpoint = Endpoint::blob_s3_credentials();
-        let request = endpoint
-            .request_builder(
-                &self.client.http_client,
-                &self.client.blob_base_url,
-            )
-            .build()?;
-        self.client.execute_request(request).await?.into_result_t()
+        self.client.send(GetS3Credentials).await
     }
 }

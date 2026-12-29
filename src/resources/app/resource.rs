@@ -2,12 +2,15 @@ use std::borrow::Cow;
 
 use async_stream::stream;
 use futures_util::StreamExt;
-use reqwest::multipart::{Form, Part};
 
 use crate::{
-    Endpoint,
     http::{
         ApiResponse, Client, NoData,
+        endpoints::apps::{
+            DeleteApp, GetApp, GetAppLogs, GetAppMetrics, GetAppRealtime,
+            GetAppStatus, GetAppStatusRaw, PostAppCommit, PostAppRestart,
+            PostAppStart, PostAppStop,
+        },
         errors::{ApiError, AppErrorCode, CommitError, ServiceErrorCode},
     },
     resources::FileResource,
@@ -108,13 +111,10 @@ impl AppResource {
     pub fn realtime(&self) -> RealtimeStream {
         let client = self.client.clone();
         let id = self.id.clone();
-        let endpoint = Endpoint::sse_realtime_app_logs(&id);
 
         Box::pin(stream! {
             let response = client
-                .http_client
-                .request(endpoint.method, client.url(&endpoint.path))
-                .send()
+                .execute(GetAppRealtime { app_id: &id })
                 .await
                 .map_err(ApiError::Transport)?;
 
@@ -265,9 +265,9 @@ impl AppResource {
     /// not classified as retryable.
     pub async fn start(&self) -> Result<bool, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::app_start(&self.id))
-            .await?
-            .into_bool_result()
+            .send(PostAppStart { app_id: &self.id })
+            .await
+            .map(|_| true)
     }
 
     /// Restarts the application.
@@ -289,9 +289,9 @@ impl AppResource {
     /// not classified as retryable.
     pub async fn restart(&self) -> Result<bool, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::app_restart(&self.id))
-            .await?
-            .into_bool_result()
+            .send(PostAppRestart { app_id: &self.id })
+            .await
+            .map(|_| true)
     }
 
     /// Stops the application.
@@ -312,9 +312,9 @@ impl AppResource {
     /// not classified as retryable.
     pub async fn stop(&self) -> Result<bool, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::app_stop(&self.id))
-            .await?
-            .into_bool_result()
+            .send(PostAppStop { app_id: &self.id })
+            .await
+            .map(|_| true)
     }
 
     /// Returns the current runtime status of the application.
@@ -329,10 +329,7 @@ impl AppResource {
     pub async fn status(
         &self,
     ) -> Result<RuntimeStats, ApiError<AppErrorCode>> {
-        self.client
-            .request_endpoint(Endpoint::app_status(&self.id, false))
-            .await?
-            .into_result_t()
+        self.client.send(GetAppStatus { app_id: &self.id }).await
     }
 
     /// Same as [`status`](AppResource::status), with plain numbers instead
@@ -345,10 +342,7 @@ impl AppResource {
     pub async fn status_raw(
         &self,
     ) -> Result<RuntimeStatsRaw, ApiError<AppErrorCode>> {
-        self.client
-            .request_endpoint(Endpoint::app_status(&self.id, true))
-            .await?
-            .into_result_t()
+        self.client.send(GetAppStatusRaw { app_id: &self.id }).await
     }
 
     /// Returns static metadata about the application.
@@ -363,10 +357,7 @@ impl AppResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn info(&self) -> Result<AppInfo, ApiError<AppErrorCode>> {
-        self.client
-            .request_endpoint(Endpoint::app_info(&self.id))
-            .await?
-            .into_result_t()
+        self.client.send(GetApp { app_id: &self.id }).await
     }
 
     /// Returns historical resource-usage metrics for the application.
@@ -383,9 +374,11 @@ impl AppResource {
         &self,
     ) -> Result<Vec<AppMetrics>, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::app_metrics(&self.id, None))
-            .await?
-            .into_result_t()
+            .send(GetAppMetrics {
+                app_id: &self.id,
+                range: None,
+            })
+            .await
     }
 
     /// Returns resource-usage metrics over `range`.
@@ -404,9 +397,11 @@ impl AppResource {
         range: MetricsRange,
     ) -> Result<Vec<AppMetrics>, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint(Endpoint::app_metrics(&self.id, Some(range)))
-            .await?
-            .into_result_t()
+            .send(GetAppMetrics {
+                app_id: &self.id,
+                range: Some(range),
+            })
+            .await
     }
 
     /// Returns the most recent log output from the application as a plain
@@ -417,11 +412,8 @@ impl AppResource {
     /// Returns [`ApiError::Transport`] if the request fails or the reply does
     /// not decode, or [`ApiError::Service`] on an API-level error.
     pub async fn logs(&self) -> Result<String, ApiError<AppErrorCode>> {
-        let r: AppLogs = self
-            .client
-            .request_endpoint(Endpoint::app_logs(&self.id))
-            .await?
-            .into_result_t()?;
+        let r: AppLogs =
+            self.client.send(GetAppLogs { app_id: &self.id }).await?;
         Ok(r.logs)
     }
 
@@ -478,23 +470,14 @@ impl AppResource {
         bytes: impl Into<Cow<'static, [u8]>>,
         path: Option<&str>,
     ) -> Result<bool, CommitError> {
-        let endpoint = Endpoint::app_commit(&self.id, path);
-        let form = Form::new().part(
-            "file",
-            Part::bytes(bytes)
-                .file_name("app.zip")
-                .mime_str("application/zip")
-                .unwrap(),
-        );
-
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .multipart(form)
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostAppCommit {
+                app_id: &self.id,
+                path,
+                bytes: bytes.into(),
+            })
+            .await
+            .map(|_| true)
             .map_err(CommitError::Api)
     }
 
@@ -515,8 +498,8 @@ impl AppResource {
     /// is not classified as retryable.
     pub async fn delete(&self) -> Result<bool, ApiError<AppErrorCode>> {
         self.client
-            .request_endpoint::<NoData>(Endpoint::app_delete(&self.id))
-            .await?
-            .into_bool_result()
+            .send(DeleteApp { app_id: &self.id })
+            .await
+            .map(|_| true)
     }
 }

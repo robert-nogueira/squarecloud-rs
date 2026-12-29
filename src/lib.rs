@@ -61,7 +61,6 @@ pub mod resources;
 /// Plain data structs deserialised from API responses.
 pub mod types;
 
-pub(crate) use http::endpoints::Endpoint;
 #[cfg(feature = "__test-utils")]
 #[doc(hidden)]
 pub use http::endpoints::EndpointSpec;

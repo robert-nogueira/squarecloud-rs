@@ -1,41 +1,54 @@
-use super::Endpoint;
 use reqwest::Method;
 
+use crate::{
+    errors::{AccountErrorCode, SnapshotErrorCode},
+    http::endpoints::Endpoint,
+    types::{AccountInfo, Snapshot, SnapshotScope},
+};
+
+#[cfg(feature = "__test-utils")]
+use crate::EndpointSpec;
+
 #[cfg(feature = "__test-utils")]
 inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/users/me",
-    domain: "AccountErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::AccountErrorCode>,
+    EndpointSpec::of::<GetUsersMe>()
+}
+#[cfg(feature = "__test-utils")]
+inventory::submit! {
+    EndpointSpec::of::<GetUsersSnapshots>()
+}
+
+pub(crate) struct GetUsersMe;
+
+impl Endpoint for GetUsersMe {
+    type Data = AccountInfo;
+    type Error = AccountErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/users/me";
+
+    fn path(&self) -> String {
+        "/users/me".to_owned()
     }
 }
 
-#[cfg(feature = "__test-utils")]
-inventory::submit! {
-    crate::EndpointSpec {
-    method: "get",
-    path: "/users/snapshots",
-    domain: "SnapshotErrorCode",
-    known_code: crate::errors::code_is_known::<crate::errors::SnapshotErrorCode>,
-    }
+pub(crate) struct GetUsersSnapshots {
+    pub scope: Option<SnapshotScope>,
 }
 
-impl Endpoint {
-    pub(crate) fn me() -> Endpoint {
-        Self::builder("/users/me", Method::GET).build()
+impl Endpoint for GetUsersSnapshots {
+    type Data = Vec<Snapshot>;
+    type Error = SnapshotErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/users/snapshots";
+
+    fn path(&self) -> String {
+        "/users/snapshots".to_owned()
     }
 
-    pub(crate) fn list_all_snapshots(
-        scope: Option<crate::types::SnapshotScope>,
-    ) -> Endpoint {
-        match scope {
-            Some(s) => Self::builder(
-                &format!("/users/snapshots?scope={}", s.as_str()),
-                Method::GET,
-            )
-            .build(),
-            None => Self::builder("/users/snapshots", Method::GET).build(),
-        }
+    fn query(&self) -> Vec<(&'static str, String)> {
+        self.scope
+            .map(|scope| ("scope", scope.as_str().to_owned()))
+            .into_iter()
+            .collect()
     }
 }

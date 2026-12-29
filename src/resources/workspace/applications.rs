@@ -1,11 +1,11 @@
-use serde_json::json;
-
-use crate::{
-    Endpoint,
-    http::{
-        NoData,
-        errors::{ApiError, WorkspaceErrorCode},
+use crate::http::{
+    endpoints::workspaces::{
+        Ids,
+        applications::{
+            DeleteWorkspaceApplications, PostWorkspaceApplications,
+        },
     },
+    errors::{ApiError, WorkspaceErrorCode},
 };
 
 use super::WorkspaceResource;
@@ -24,17 +24,13 @@ impl WorkspaceResource {
         &self,
         app_id: &str,
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        let endpoint = Endpoint::workspace_add_app();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-		"workspaceId": self.id,
-		"appId": app_id}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostWorkspaceApplications {
+                workspace_id: &self.id,
+                apps: Ids::One(app_id),
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Adds several applications to this workspace in one request.
@@ -52,17 +48,13 @@ impl WorkspaceResource {
         &self,
         app_ids: &[&str],
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        let endpoint = Endpoint::workspace_add_app();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-                "workspaceId": self.id,
-                "appIds": app_ids}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(PostWorkspaceApplications {
+                workspace_id: &self.id,
+                apps: Ids::Many(app_ids),
+            })
+            .await
+            .map(|_| true)
     }
 
     /// Removes the application identified by `app_id` from this workspace.
@@ -78,16 +70,12 @@ impl WorkspaceResource {
         &self,
         app_id: &str,
     ) -> Result<bool, ApiError<WorkspaceErrorCode>> {
-        let endpoint = Endpoint::workspace_remove_app();
-        let request = endpoint
-            .request_builder(&self.client.http_client, &self.client.base_url)
-            .json(&json!({
-		"workspaceId": self.id,
-		"appId": app_id}))
-            .build()?;
         self.client
-            .execute_request::<NoData>(request)
-            .await?
-            .into_bool_result()
+            .send(DeleteWorkspaceApplications {
+                workspace_id: &self.id,
+                app_id,
+            })
+            .await
+            .map(|_| true)
     }
 }

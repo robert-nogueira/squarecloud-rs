@@ -1,248 +1,764 @@
-use reqwest::Method;
-use serde_json::json;
+//! Blob Storage routes, under the client's `blob_base_url`. Not
+//! registered for the contract tests: the OpenAPI spec covers the main API
+//! only.
 
-use crate::types::{
-    BlobDownloadOptions, BlobListOptions, BlobRule, BlobShareOptions,
-    BlobUploadOptions, BlobUploadToken,
+use std::borrow::Cow;
+
+use reqwest::{
+    Method,
+    multipart::{Form, Part},
+};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use crate::{
+    errors::BlobErrorCode,
+    http::{
+        NoData,
+        endpoints::{Base, Body, Endpoint},
+    },
+    types::{
+        BlobChunkPart, BlobChunkedStatus, BlobChunkedUpload,
+        BlobCompletedUpload, BlobCopied, BlobCopy, BlobDeleteResult,
+        BlobDownloadLink, BlobDownloadOptions, BlobListOptions, BlobObject,
+        BlobObjectInfo, BlobObjectList, BlobOpenUpload, BlobPrefixRule,
+        BlobRule, BlobS3Credentials, BlobShare, BlobShareInfo,
+        BlobShareOptions, BlobStats, BlobUpdate, BlobUpdateResult,
+        BlobUploadOptions, BlobUploadToken, BlobUploadTokenCreated,
+    },
 };
 
-use super::Endpoint;
+#[derive(Deserialize)]
+pub(crate) struct UpdateResults {
+    pub results: Vec<BlobUpdateResult>,
+}
 
-impl Endpoint {
-    pub(crate) fn blob_upload(name: &str, opts: &BlobUploadOptions) -> Self {
-        let mut b =
-            Self::builder("/objects", Method::POST).query("name", name);
-        for (key, value) in opts.query() {
-            b = b.query(key, &value);
+#[derive(Deserialize)]
+pub(crate) struct OpenUploads {
+    pub uploads: Vec<BlobOpenUpload>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Rules {
+    pub rules: Vec<BlobPrefixRule>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Shares {
+    pub shares: Vec<BlobShareInfo>,
+}
+
+/// `file_name` is sent as the part's file name, so pass it without
+/// directories.
+pub(crate) struct PostObjects<'a> {
+    pub name: &'a str,
+    pub file_name: &'a str,
+    pub bytes: Cow<'static, [u8]>,
+    pub options: &'a BlobUploadOptions,
+}
+
+impl Endpoint for PostObjects<'_> {
+    type Data = BlobObject;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/objects";
+
+    fn path(&self) -> String {
+        "/objects".to_owned()
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let mut query = vec![("name", self.name.to_owned())];
+        query.extend(self.options.query());
+        query
+    }
+
+    fn body(self) -> Body {
+        Body::Multipart(Form::new().part(
+            "file",
+            Part::bytes(self.bytes).file_name(self.file_name.to_owned()),
+        ))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetObjects<'a> {
+    pub options: &'a BlobListOptions,
+}
+
+impl Endpoint for GetObjects<'_> {
+    type Data = BlobObjectList;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/objects";
+
+    fn path(&self) -> String {
+        "/objects".to_owned()
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let options = self.options;
+        let mut query = Vec::new();
+        if let Some(prefix) = &options.prefix {
+            query.push(("prefix", prefix.clone()));
         }
-        b.build()
-    }
-
-    pub(crate) fn blob_list_with(opts: &BlobListOptions) -> Self {
-        let mut b = Self::builder("/objects", Method::GET);
-        if let Some(p) = &opts.prefix {
-            b = b.query("prefix", p);
+        if options.folders {
+            query.push(("delimiter", "/".to_owned()));
         }
-        if opts.folders {
-            b = b.query("delimiter", "/");
+        if let Some(private) = options.private {
+            query.push(("private", private.to_string()));
         }
-        if let Some(private) = opts.private {
-            b = b.query("private", &private.to_string());
+        if let Some(limit) = options.limit {
+            query.push(("limit", limit.to_string()));
         }
-        if let Some(limit) = opts.limit {
-            b = b.query("limit", &limit.to_string());
+        if let Some(cursor) = &options.cursor {
+            query.push(("cursor", cursor.clone()));
         }
-        if let Some(cursor) = &opts.cursor {
-            b = b.query("cursor", cursor);
+        query
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+/// [`GetObjects`] paged the older way, by `continuationToken`.
+pub(crate) struct GetObjectsByToken<'a> {
+    pub prefix: Option<&'a str>,
+    pub continuation_token: Option<&'a str>,
+}
+
+impl Endpoint for GetObjectsByToken<'_> {
+    type Data = BlobObjectList;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/objects";
+
+    fn path(&self) -> String {
+        "/objects".to_owned()
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let mut query = Vec::new();
+        if let Some(prefix) = self.prefix {
+            query.push(("prefix", prefix.to_owned()));
         }
-        b.build()
-    }
-
-    pub(crate) fn blob_delete_many(objects: &[&str]) -> Self {
-        Self::builder("/objects", Method::DELETE)
-            .json(json!({ "objects": objects }))
-            .build()
-    }
-
-    pub(crate) fn blob_info(object: &str) -> Self {
-        Self::builder("/objects/info", Method::GET)
-            .query("object", object)
-            .build()
-    }
-
-    pub(crate) fn blob_update(body: serde_json::Value) -> Self {
-        Self::builder("/objects", Method::PATCH).json(body).build()
-    }
-
-    pub(crate) fn blob_copy(body: serde_json::Value) -> Self {
-        Self::builder("/objects/copy", Method::POST)
-            .json(body)
-            .build()
-    }
-
-    pub(crate) fn blob_download(
-        object: &str,
-        opts: &BlobDownloadOptions,
-    ) -> Self {
-        let mut b = Self::builder("/objects/download", Method::GET)
-            .query("object", object)
-            .query("redirect", "false");
-        if let Some(seconds) = opts.expires_in {
-            b = b.query("expires", &seconds.to_string());
+        if let Some(token) = self.continuation_token {
+            query.push(("continuationToken", token.to_owned()));
         }
-        if let Some(disposition) = opts.disposition {
-            b = b.query("disposition", disposition.as_str());
+        query
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct DeleteObject<'a> {
+    pub object: &'a str,
+}
+
+impl Endpoint for DeleteObject<'_> {
+    type Data = NoData;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/objects";
+
+    fn path(&self) -> String {
+        "/objects".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!({ "object": self.object }))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+/// Answers no result when every object was deleted.
+pub(crate) struct DeleteObjects<'a> {
+    pub objects: &'a [&'a str],
+}
+
+impl Endpoint for DeleteObjects<'_> {
+    type Data = Option<BlobDeleteResult>;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/objects";
+
+    fn path(&self) -> String {
+        "/objects".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!({ "objects": self.objects }))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetObjectsInfo<'a> {
+    pub object: &'a str,
+}
+
+impl Endpoint for GetObjectsInfo<'_> {
+    type Data = BlobObjectInfo;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/objects/info";
+
+    fn path(&self) -> String {
+        "/objects/info".to_owned()
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![("object", self.object.to_owned())]
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+/// One object is sent as `object`, several as `objects`; `update` sends
+/// only what it sets.
+pub(crate) struct PatchObjects<'a> {
+    pub objects: &'a [&'a str],
+    pub update: BlobUpdate,
+}
+
+impl Endpoint for PatchObjects<'_> {
+    type Data = UpdateResults;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::PATCH;
+    const PATH: &'static str = "/objects";
+
+    fn path(&self) -> String {
+        "/objects".to_owned()
+    }
+
+    fn body(self) -> Body {
+        let update = self.update;
+        let mut body = Map::new();
+        match self.objects {
+            [only] => body.insert("object".into(), (*only).into()),
+            objects => body.insert("objects".into(), json!(objects)),
+        };
+        if let Some(private) = update.private {
+            body.insert("private".into(), private.into());
         }
-        if let Some(name) = &opts.filename {
-            b = b.query("filename", name);
+        if let Some(expiry) = update.expiry {
+            body.insert("expire".into(), json!(expiry.map(|e| e.to_query())));
         }
-        b.build()
-    }
-
-    pub(crate) fn blob_list(
-        prefix: Option<&str>,
-        continuation_token: Option<&str>,
-    ) -> Self {
-        let mut b = Self::builder("/objects", Method::GET);
-        if let Some(p) = prefix {
-            b = b.query("prefix", p);
+        if let Some(cache) = update.cache_control {
+            body.insert("cache_control".into(), json!(cache));
         }
-        if let Some(t) = continuation_token {
-            b = b.query("continuationToken", t);
+        if let Some(disposition) = update.disposition {
+            body.insert("disposition".into(), json!(disposition));
         }
-        b.build()
-    }
-
-    pub(crate) fn blob_delete(object: &str) -> Self {
-        Self::builder("/objects", Method::DELETE)
-            .json(json!({ "object": object }))
-            .build()
-    }
-
-    pub(crate) fn blob_stats() -> Self {
-        Self::builder("/account/stats", Method::GET).build()
-    }
-
-    pub(crate) fn blob_chunked_init(
-        name: &str,
-        file_name: &str,
-        opts: &BlobUploadOptions,
-    ) -> Self {
-        let mut b = Self::builder("/objects/chunked", Method::POST)
-            .query("name", name)
-            .query("filename", file_name);
-        for (key, value) in opts.query() {
-            b = b.query(key, &value);
+        if let Some(metadata) = update.metadata {
+            body.insert("metadata".into(), json!(metadata));
         }
-        b.build()
+        Body::Json(Value::Object(body))
     }
 
-    pub(crate) fn blob_chunked_part(upload: &str, part: u32) -> Self {
-        Self::builder("/objects/chunked", Method::PUT)
-            .query("upload", upload)
-            .query("part", &part.to_string())
-            .build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct PostObjectsCopy<'a> {
+    pub source: &'a str,
+    pub to: BlobCopy,
+}
+
+impl Endpoint for PostObjectsCopy<'_> {
+    type Data = BlobCopied;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/objects/copy";
+
+    fn path(&self) -> String {
+        "/objects/copy".to_owned()
     }
 
-    pub(crate) fn blob_chunked_status(upload: &str) -> Self {
-        Self::builder("/objects/chunked", Method::GET)
-            .query("upload", upload)
-            .build()
+    fn body(self) -> Body {
+        let to = self.to;
+        let mut destination = Map::new();
+        destination.insert("name".into(), to.name.into());
+        if let Some(prefix) = to.prefix {
+            destination.insert("prefix".into(), prefix.into());
+        }
+        if let Some(private) = to.private {
+            destination.insert("private".into(), private.into());
+        }
+        if let Some(expiry) = to.expiry {
+            destination
+                .insert("expire".into(), json!(expiry.map(|e| e.to_query())));
+        }
+        if let Some(on) = to.security_hash {
+            destination.insert("security_hash".into(), on.into());
+        }
+        let mut body = json!({
+            "source": self.source,
+            "destination": destination,
+        });
+        if to.move_source {
+            body["move"] = true.into();
+        }
+        if to.overwrite {
+            body["overwrite"] = true.into();
+        }
+        Body::Json(body)
     }
 
-    pub(crate) fn blob_chunked_complete(upload: &str) -> Self {
-        Self::builder("/objects/chunked", Method::PATCH)
-            .json(json!({ "upload": upload }))
-            .build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+/// Asks for the link itself (`redirect=false`) rather than a redirect.
+pub(crate) struct GetObjectsDownload<'a> {
+    pub object: &'a str,
+    pub options: &'a BlobDownloadOptions,
+}
+
+impl Endpoint for GetObjectsDownload<'_> {
+    type Data = BlobDownloadLink;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/objects/download";
+
+    fn path(&self) -> String {
+        "/objects/download".to_owned()
     }
 
-    pub(crate) fn blob_chunked_abort(upload: &str) -> Self {
-        Self::builder("/objects/chunked", Method::DELETE)
-            .json(json!({ "upload": upload }))
-            .build()
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let options = self.options;
+        let mut query = vec![
+            ("object", self.object.to_owned()),
+            ("redirect", "false".to_owned()),
+        ];
+        if let Some(seconds) = options.expires_in {
+            query.push(("expires", seconds.to_string()));
+        }
+        if let Some(disposition) = options.disposition {
+            query.push(("disposition", disposition.as_str().to_owned()));
+        }
+        if let Some(name) = &options.filename {
+            query.push(("filename", name.clone()));
+        }
+        query
     }
 
-    pub(crate) fn blob_chunked_open() -> Self {
-        Self::builder("/objects/chunked/open", Method::GET).build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetAccountStats;
+
+impl Endpoint for GetAccountStats {
+    type Data = BlobStats;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/account/stats";
+
+    fn path(&self) -> String {
+        "/account/stats".to_owned()
     }
 
-    pub(crate) fn blob_rules() -> Self {
-        Self::builder("/account/settings", Method::GET).build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct PostObjectsChunked<'a> {
+    pub name: &'a str,
+    pub file_name: &'a str,
+    pub options: &'a BlobUploadOptions,
+}
+
+impl Endpoint for PostObjectsChunked<'_> {
+    type Data = BlobChunkedUpload;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/objects/chunked";
+
+    fn path(&self) -> String {
+        "/objects/chunked".to_owned()
     }
 
-    pub(crate) fn blob_set_rules(rules: &[BlobRule]) -> Self {
-        Self::builder("/account/settings", Method::PUT)
-            .json(json!({ "rules": rules }))
-            .build()
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let mut query = vec![
+            ("name", self.name.to_owned()),
+            ("filename", self.file_name.to_owned()),
+        ];
+        query.extend(self.options.query());
+        query
     }
 
-    pub(crate) fn blob_upload_token(token: &BlobUploadToken) -> Self {
-        Self::builder("/upload-tokens", Method::POST)
-            .json(json!(token))
-            .build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct PutObjectsChunked<'a> {
+    pub upload: &'a str,
+    pub part: u32,
+    pub bytes: Cow<'static, [u8]>,
+}
+
+impl Endpoint for PutObjectsChunked<'_> {
+    type Data = BlobChunkPart;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::PUT;
+    const PATH: &'static str = "/objects/chunked";
+
+    fn path(&self) -> String {
+        "/objects/chunked".to_owned()
     }
 
-    pub(crate) fn blob_share_create(
-        object: &str,
-        opts: &BlobShareOptions,
-    ) -> Self {
-        let mut body = json!({ "object": object });
-        if let Some(seconds) = opts.expires_in {
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("upload", self.upload.to_owned()),
+            ("part", self.part.to_string()),
+        ]
+    }
+
+    fn body(self) -> Body {
+        Body::Bytes {
+            content_type: "application/octet-stream",
+            bytes: self.bytes,
+        }
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetObjectsChunked<'a> {
+    pub upload: &'a str,
+}
+
+impl Endpoint for GetObjectsChunked<'_> {
+    type Data = BlobChunkedStatus;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/objects/chunked";
+
+    fn path(&self) -> String {
+        "/objects/chunked".to_owned()
+    }
+
+    fn query(&self) -> Vec<(&'static str, String)> {
+        vec![("upload", self.upload.to_owned())]
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct PatchObjectsChunked<'a> {
+    pub upload: &'a str,
+}
+
+impl Endpoint for PatchObjectsChunked<'_> {
+    type Data = BlobCompletedUpload;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::PATCH;
+    const PATH: &'static str = "/objects/chunked";
+
+    fn path(&self) -> String {
+        "/objects/chunked".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!({ "upload": self.upload }))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct DeleteObjectsChunked<'a> {
+    pub upload: &'a str,
+}
+
+impl Endpoint for DeleteObjectsChunked<'_> {
+    type Data = NoData;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/objects/chunked";
+
+    fn path(&self) -> String {
+        "/objects/chunked".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!({ "upload": self.upload }))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetObjectsChunkedOpen;
+
+impl Endpoint for GetObjectsChunkedOpen {
+    type Data = OpenUploads;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/objects/chunked/open";
+
+    fn path(&self) -> String {
+        "/objects/chunked/open".to_owned()
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetAccountSettings;
+
+impl Endpoint for GetAccountSettings {
+    type Data = Rules;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/account/settings";
+
+    fn path(&self) -> String {
+        "/account/settings".to_owned()
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct PutAccountSettings<'a> {
+    pub rules: &'a [BlobRule],
+}
+
+impl Endpoint for PutAccountSettings<'_> {
+    type Data = Rules;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::PUT;
+    const PATH: &'static str = "/account/settings";
+
+    fn path(&self) -> String {
+        "/account/settings".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!({ "rules": self.rules }))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct PostUploadTokens<'a> {
+    pub token: &'a BlobUploadToken,
+}
+
+impl Endpoint for PostUploadTokens<'_> {
+    type Data = BlobUploadTokenCreated;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/upload-tokens";
+
+    fn path(&self) -> String {
+        "/upload-tokens".to_owned()
+    }
+
+    fn body(self) -> Body {
+        Body::Json(json!(self.token))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+/// Sends only the options that are set.
+pub(crate) struct PostShares<'a> {
+    pub object: &'a str,
+    pub options: &'a BlobShareOptions,
+}
+
+impl Endpoint for PostShares<'_> {
+    type Data = BlobShare;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::POST;
+    const PATH: &'static str = "/shares";
+
+    fn path(&self) -> String {
+        "/shares".to_owned()
+    }
+
+    fn body(self) -> Body {
+        let options = self.options;
+        let mut body = json!({ "object": self.object });
+        if let Some(seconds) = options.expires_in {
             body["expires_in"] = seconds.into();
         }
-        if let Some(downloads) = opts.max_downloads {
+        if let Some(downloads) = options.max_downloads {
             body["max_downloads"] = downloads.into();
         }
-        if let Some(password) = &opts.password {
+        if let Some(password) = &options.password {
             body["password"] = password.as_str().into();
         }
-        Self::builder("/shares", Method::POST).json(body).build()
+        Body::Json(body)
     }
 
-    pub(crate) fn blob_shares() -> Self {
-        Self::builder("/shares", Method::GET).build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetShares;
+
+impl Endpoint for GetShares {
+    type Data = Shares;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/shares";
+
+    fn path(&self) -> String {
+        "/shares".to_owned()
     }
 
-    pub(crate) fn blob_share_revoke(id: &str) -> Self {
-        Self::builder("/shares", Method::DELETE)
-            .json(json!({ "id": id }))
-            .build()
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct DeleteShares<'a> {
+    pub id: &'a str,
+}
+
+impl Endpoint for DeleteShares<'_> {
+    type Data = NoData;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::DELETE;
+    const PATH: &'static str = "/shares";
+
+    fn path(&self) -> String {
+        "/shares".to_owned()
     }
 
-    pub(crate) fn blob_s3_credentials() -> Self {
-        Self::builder("/s3/credentials", Method::GET).build()
+    fn body(self) -> Body {
+        Body::Json(json!({ "id": self.id }))
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
+    }
+}
+
+pub(crate) struct GetS3Credentials;
+
+impl Endpoint for GetS3Credentials {
+    type Data = BlobS3Credentials;
+    type Error = BlobErrorCode;
+    const METHOD: Method = Method::GET;
+    const PATH: &'static str = "/s3/credentials";
+
+    fn path(&self) -> String {
+        "/s3/credentials".to_owned()
+    }
+
+    fn base(&self) -> Base {
+        Base::Blob
     }
 }
 
 #[cfg(test)]
 #[allow(deprecated)]
 mod tests {
-    use super::Endpoint;
-    use crate::types::{BlobExpiry, UploadOptions};
+    use serde_json::json;
+
+    use super::{DeleteObject, GetObjectsByToken, PostObjects};
+    use crate::{
+        http::endpoints::{Body, Endpoint, url_of},
+        types::{BlobExpiry, BlobUploadOptions, UploadOptions},
+    };
+
+    fn by_token(prefix: Option<&str>, token: Option<&str>) -> String {
+        let endpoint = GetObjectsByToken {
+            prefix,
+            continuation_token: token,
+        };
+        url_of(&endpoint, "")
+    }
+
+    fn upload(options: UploadOptions) -> String {
+        let options: BlobUploadOptions = options.into();
+        let endpoint = PostObjects {
+            name: "photo",
+            file_name: "photo.png",
+            bytes: (&b""[..]).into(),
+            options: &options,
+        };
+        url_of(&endpoint, "")
+    }
 
     #[test]
     fn blob_list_with_neither_option_has_no_query_string() {
-        let ep = Endpoint::blob_list(None, None);
-        assert_eq!(ep.path, "/objects");
+        assert_eq!(by_token(None, None), "/objects");
     }
 
     #[test]
     fn blob_list_with_prefix_only_omits_continuation_token() {
-        let ep = Endpoint::blob_list(Some("images"), None);
-        assert_eq!(ep.path, "/objects?prefix=images");
+        assert_eq!(by_token(Some("images"), None), "/objects?prefix=images");
     }
 
     #[test]
     fn blob_list_with_token_only_omits_prefix() {
-        let ep = Endpoint::blob_list(None, Some("abc123"));
-        assert_eq!(ep.path, "/objects?continuationToken=abc123");
+        assert_eq!(
+            by_token(None, Some("abc123")),
+            "/objects?continuationToken=abc123"
+        );
     }
 
     #[test]
     fn blob_list_with_both_options_joins_them() {
-        let ep = Endpoint::blob_list(Some("images"), Some("abc123"));
-        assert_eq!(ep.path, "/objects?prefix=images&continuationToken=abc123");
+        assert_eq!(
+            by_token(Some("images"), Some("abc123")),
+            "/objects?prefix=images&continuationToken=abc123"
+        );
     }
 
     #[test]
     fn blob_upload_with_no_options_only_sends_name() {
-        let ep =
-            Endpoint::blob_upload("photo", &UploadOptions::default().into());
-        assert_eq!(ep.path, "/objects?name=photo");
+        assert_eq!(upload(UploadOptions::default()), "/objects?name=photo");
     }
 
     #[test]
     fn blob_upload_with_all_options_sends_every_query_param() {
-        let opts = UploadOptions {
+        let options = UploadOptions {
             prefix: Some("images".to_string()),
             expiry: Some(BlobExpiry::Hours(6)),
             security_hash: Some(true),
             auto_download: Some(false),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts.into());
         assert_eq!(
-            ep.path,
+            upload(options),
             "/objects?name=photo&prefix=images&expire=6h\
              &security_hash=true&auto_download=false"
         );
@@ -250,41 +766,42 @@ mod tests {
 
     #[test]
     fn blob_upload_sends_expiry_in_days() {
-        let opts = UploadOptions {
+        let options = UploadOptions {
             expiry: Some(BlobExpiry::Days(30)),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts.into());
-        assert_eq!(ep.path, "/objects?name=photo&expire=30d");
+        assert_eq!(upload(options), "/objects?name=photo&expire=30d");
     }
 
     #[test]
     fn blob_upload_still_sends_deprecated_expire_in_days() {
-        let opts = UploadOptions {
+        let options = UploadOptions {
             expire: Some(30),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts.into());
-        assert_eq!(ep.path, "/objects?name=photo&expire=30d");
+        assert_eq!(upload(options), "/objects?name=photo&expire=30d");
     }
 
     #[test]
     fn blob_upload_prefers_expiry_over_deprecated_expire() {
-        let opts = UploadOptions {
+        let options = UploadOptions {
             expire: Some(30),
             expiry: Some(BlobExpiry::Hours(12)),
             ..Default::default()
         };
-        let ep = Endpoint::blob_upload("photo", &opts.into());
-        assert_eq!(ep.path, "/objects?name=photo&expire=12h");
+        assert_eq!(upload(options), "/objects?name=photo&expire=12h");
     }
 
     #[test]
     fn blob_delete_sends_object_name_as_json_body() {
-        let ep = Endpoint::blob_delete("images/photo.png");
-        assert_eq!(
-            ep.json_body,
-            Some(serde_json::json!({ "object": "images/photo.png" }))
-        );
+        let endpoint = DeleteObject {
+            object: "images/photo.png",
+        };
+        match endpoint.body() {
+            Body::Json(body) => {
+                assert_eq!(body, json!({ "object": "images/photo.png" }))
+            }
+            _ => panic!("expected a JSON body"),
+        }
     }
 }

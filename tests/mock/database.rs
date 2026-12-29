@@ -132,6 +132,7 @@ async fn database_edit_name() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("PATCH"))
         .and(path("/databases/db-123"))
+        .and(body_json(json!({ "name": "new-name" })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": "success"
         })))
@@ -148,6 +149,7 @@ async fn database_edit_ram() {
     let (client, server) = crate::mock_client().await;
     Mock::given(method("PATCH"))
         .and(path("/databases/db-123"))
+        .and(body_json(json!({ "ram": 512 })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "status": "success"
         })))
