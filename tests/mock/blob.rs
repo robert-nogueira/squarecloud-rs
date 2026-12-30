@@ -5,7 +5,7 @@ use squarecloud::errors::{
 };
 use squarecloud::{
     ApiError, ServiceErrorCode,
-    errors::BlobErrorCode,
+    errors::BlobItemError,
     types::{
         BlobCopy, BlobDisposition, BlobDownloadOptions, BlobExpiry,
         BlobListOptions, BlobRetry, BlobRule, BlobShareOptions, BlobUpdate,
@@ -464,7 +464,7 @@ async fn blob_delete_many_reads_the_batch_result() {
     assert_eq!(result.deleted, ["pub/1/a.png"]);
     assert_eq!(result.not_found, ["pub/1/b.png"]);
     assert_eq!(result.failed[0].id, "pub/1/c.png");
-    assert_eq!(result.failed[0].code, BlobErrorCode::ObjectBusy);
+    assert_eq!(result.failed[0].code, BlobItemError::ObjectBusy);
     assert!(result.failed[0].code.is_retryable());
 }
 
@@ -626,7 +626,7 @@ async fn blob_update_many_sends_nulls_and_reads_failures() {
         .expect("update() should send the nulls");
     assert!(results[0].ok);
     assert!(!results[1].ok);
-    assert_eq!(results[1].code, Some(BlobErrorCode::ObjectNotFound));
+    assert_eq!(results[1].code, Some(BlobItemError::ObjectNotFound));
     assert_eq!(results[1].id, None);
 }
 

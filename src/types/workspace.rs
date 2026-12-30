@@ -257,7 +257,7 @@ impl WorkspaceUpdate {
     /// `"rocket"`, `"database"` or `"robot"`) and `color` one of `"blue"`,
     /// `"violet"`, `"pink"`, `"red"`, `"orange"`, `"amber"`, `"green"` or
     /// `"teal"`; anything else is refused with
-    /// [`WorkspaceErrorCode::InvalidIcon`](crate::errors::WorkspaceErrorCode::InvalidIcon).
+    /// [`PatchWorkspacesError::InvalidIcon`](crate::errors::PatchWorkspacesError::InvalidIcon).
     #[must_use]
     pub fn icon(
         mut self,

@@ -43,7 +43,7 @@
 //! | [`Client`] | Root entry point; construct with [`Client::new`]. |
 //! | [`resources`] | Resource handles returned by the factory methods on `Client`. |
 //! | [`types`] | Plain data structs deserialised from API responses. |
-//! | [`ApiError`] / [`errors`] | Errors returned by every API call; one error-code enum per domain. |
+//! | [`ApiError`] / [`errors`] | Errors returned by every API call; one error-code enum per route. |
 //! | [`CommitError`] | Error type specific to [`resources::AppResource::commit`]. |
 //! | [`jiff`] | The date-time crate behind every timestamp, re-exported so callers build [`jiff::Timestamp`] values without a matching dependency. Built without time-zone data: for local or named zones, depend on `jiff` with its default features. |
 

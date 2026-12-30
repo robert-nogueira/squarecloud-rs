@@ -315,7 +315,7 @@ async fn all_spec_error_codes_are_catalogued() {
             Some(spec) if !(spec.known_code)(&entry.code) => {
                 violations.insert(format!(
                     "{route} ({}): {} not catalogued in {}",
-                    entry.status, entry.code, spec.domain
+                    entry.status, entry.code, spec.error
                 ));
             }
             Some(_) => {}
@@ -379,7 +379,7 @@ async fn route_error_enums_list_only_spec_codes() {
                 violations.insert(format!(
                     "{method} {}: {} has a variant for {code} that its code \
                      list leaves out",
-                    route.path, route.domain
+                    route.path, route.error
                 ));
             }
         }
@@ -389,7 +389,7 @@ async fn route_error_enums_list_only_spec_codes() {
                 violations.insert(format!(
                     "{method} {}: {} lists {code}, which the spec does not \
                      document for this route",
-                    route.path, route.domain
+                    route.path, route.error
                 ));
             }
         }

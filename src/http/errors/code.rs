@@ -7,20 +7,20 @@ use super::ServiceErrorCode;
 ///
 /// `ErrorCode` appears in two places:
 ///
-/// - As the payload of every domain enum's `Unknown` variant, holding a
+/// - As the payload of every code enum's `Unknown` variant, holding a
 ///   code that enum does not (yet) recognise.
 /// - As the default type parameter of [`ApiError`](super::ApiError), so
-///   code that composes calls across domains can propagate everything as
+///   code that composes calls to several routes can propagate everything as
 ///   plain `ApiError` via `?`.
 ///
-/// It can be compared directly against any domain-scoped code enum or
-/// against a string:
+/// It can be compared directly against any route's code enum or against
+/// a string:
 ///
 /// ```
-/// use squarecloud::{ErrorCode, errors::BlobErrorCode};
+/// use squarecloud::{ErrorCode, errors::GetObjectsInfoError};
 ///
 /// let code = ErrorCode::from("OBJECT_NOT_FOUND");
-/// assert!(code == BlobErrorCode::ObjectNotFound);
+/// assert!(code == GetObjectsInfoError::ObjectNotFound);
 /// assert!(code == "OBJECT_NOT_FOUND");
 /// ```
 ///
@@ -129,25 +129,29 @@ impl<C: ServiceErrorCode> PartialEq<C> for ErrorCode {
 mod tests {
     use super::ErrorCode;
     use crate::http::errors::{
-        AppErrorCode, BlobErrorCode, DatabaseErrorCode, DeployErrorCode,
-        EnvErrorCode, FileErrorCode, NetworkErrorCode, ServiceErrorCode,
-        SnapshotErrorCode, UploadErrorCode,
+        DeleteAppEnvsError, DeleteAppError, DeleteDatabaseError,
+        DeleteObjectsChunkedError, GetAppEnvsError, GetAppError,
+        GetAppFileContentError, GetAppNetworkAnalyticsError,
+        GetAppSnapshotsError, GetObjectsInfoError, PatchObjectsChunkedError,
+        PostAppDeployGithubAppError, PostAppEnvsError, PostAppSnapshotsError,
+        PostAppSnapshotsRestoreError, PostAppsError, PostDatabasesError,
+        PutAppFileError, ServiceErrorCode,
     };
 
     #[test]
     fn compares_with_domain_enums_and_strings() {
         let code = ErrorCode::from("OBJECT_NOT_FOUND");
-        assert!(code == BlobErrorCode::ObjectNotFound);
-        assert!(code != BlobErrorCode::InvalidObject);
+        assert!(code == GetObjectsInfoError::ObjectNotFound);
+        assert!(code != GetObjectsInfoError::InvalidObject);
         assert!(code == "OBJECT_NOT_FOUND");
-        assert!(code != EnvErrorCode::TooManyEnvVars);
+        assert!(code != PostAppEnvsError::TooManyEnvVars);
     }
 
     #[test]
     fn rate_limit_codes_are_rate_limited_and_retryable() {
         for code in [
-            AppErrorCode::RateLimited.erase(),
-            AppErrorCode::KeepCalm.erase(),
+            GetAppError::RateLimited.erase(),
+            GetAppError::KeepCalm.erase(),
         ] {
             assert!(code.is_rate_limited(), "{code}");
             assert!(code.is_retryable(), "{code}");
@@ -159,27 +163,27 @@ mod tests {
         // Built from the catalogue, so a misspelled entry in the list
         // fails here instead of passing silently.
         let catalogued = [
-            AppErrorCode::DatabaseUnavailable.erase(),
-            UploadErrorCode::UploadBusy.erase(),
-            NetworkErrorCode::AnalyticsBusy.erase(),
-            EnvErrorCode::EnvBusy.erase(),
-            AppErrorCode::RestoreInProgress.erase(),
-            SnapshotErrorCode::SnapshotInProgress.erase(),
-            DatabaseErrorCode::ClusterMaintenanceTryLater.erase(),
-            BlobErrorCode::TooManyConcurrentUploads.erase(),
-            BlobErrorCode::TooManyConcurrentChunks.erase(),
-            BlobErrorCode::PrivateStorageUnavailable.erase(),
-            BlobErrorCode::PublicStorageUnavailable.erase(),
-            BlobErrorCode::StorageUnavailable.erase(),
-            BlobErrorCode::ObjectBusy.erase(),
-            DeployErrorCode::ValidationTimeout.erase(),
-            DeployErrorCode::FailedToFetch.erase(),
-            FileErrorCode::ReadFailed.erase(),
-            FileErrorCode::WriteFailed.erase(),
-            EnvErrorCode::ReadFailed.erase(),
-            EnvErrorCode::WriteFailed.erase(),
-            SnapshotErrorCode::SnapshotsUnavailable.erase(),
-            DatabaseErrorCode::UpgradeInProgress.erase(),
+            GetAppError::DatabaseUnavailable.erase(),
+            PostAppsError::UploadBusy.erase(),
+            GetAppNetworkAnalyticsError::AnalyticsBusy.erase(),
+            DeleteAppEnvsError::EnvBusy.erase(),
+            DeleteAppError::RestoreInProgress.erase(),
+            PostAppSnapshotsRestoreError::SnapshotInProgress.erase(),
+            PostDatabasesError::ClusterMaintenanceTryLater.erase(),
+            PatchObjectsChunkedError::TooManyConcurrentUploads.erase(),
+            DeleteObjectsChunkedError::TooManyConcurrentChunks.erase(),
+            PatchObjectsChunkedError::PrivateStorageUnavailable.erase(),
+            PatchObjectsChunkedError::PublicStorageUnavailable.erase(),
+            GetObjectsInfoError::StorageUnavailable.erase(),
+            GetObjectsInfoError::ObjectBusy.erase(),
+            PostAppDeployGithubAppError::ValidationTimeout.erase(),
+            PostAppDeployGithubAppError::FailedToFetch.erase(),
+            GetAppFileContentError::ReadFailed.erase(),
+            PutAppFileError::WriteFailed.erase(),
+            GetAppEnvsError::ReadFailed.erase(),
+            DeleteAppEnvsError::WriteFailed.erase(),
+            GetAppSnapshotsError::SnapshotsUnavailable.erase(),
+            DeleteDatabaseError::UpgradeInProgress.erase(),
         ];
         for code in &catalogued {
             assert!(code.is_retryable(), "{code}");
@@ -203,13 +207,14 @@ mod tests {
     #[test]
     fn permanent_and_quota_codes_are_not_retryable() {
         for code in [
-            AppErrorCode::AppNotFound.erase(),
-            AppErrorCode::InternalServerError.erase(),
-            AppErrorCode::DeleteFailed.erase(),
-            SnapshotErrorCode::DailySnapshotsLimitReached.erase(),
-            SnapshotErrorCode::DailyRestoresLimitReached.erase(),
-            SnapshotErrorCode::ContainerTemporarilySuspended.erase(),
-            EnvErrorCode::EnvFileUnparseable.erase(),
+            GetAppError::AppNotFound.erase(),
+            GetAppError::InternalServerError.erase(),
+            DeleteAppError::DeleteFailed.erase(),
+            PostAppSnapshotsError::DailySnapshotsLimitReached.erase(),
+            PostAppSnapshotsRestoreError::DailyRestoresLimitReached.erase(),
+            PostAppSnapshotsRestoreError::ContainerTemporarilySuspended
+                .erase(),
+            DeleteAppEnvsError::EnvFileUnparseable.erase(),
         ] {
             assert!(!code.is_retryable(), "{code}");
             assert!(!code.is_rate_limited(), "{code}");
@@ -219,7 +224,9 @@ mod tests {
     #[test]
     fn compares_with_unknown_variants_by_wire_string() {
         let code = ErrorCode::from("APPLICATION_STOPPING");
-        assert!(code == EnvErrorCode::Unknown("APPLICATION_STOPPING".into()));
+        assert!(
+            code == GetAppEnvsError::Unknown("APPLICATION_STOPPING".into())
+        );
     }
 
     #[test]

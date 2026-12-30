@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use serde_json::json;
-use squarecloud::errors::{ApiError, SnapshotErrorCode};
+use squarecloud::errors::{ApiError, RestoreFailure};
 use squarecloud::errors::{PostDatabaseStartError, RedefineCredentialError};
 use squarecloud::types::{
     CredentialType, MetricsRange, RestoreState, SnapshotOrigin,
@@ -403,7 +403,7 @@ async fn database_restore_status_reports_failure_code() {
         .await
         .expect("restore_status() should succeed with mocked 200");
     assert_eq!(status.state, RestoreState::Error);
-    assert_eq!(status.code, Some(SnapshotErrorCode::SnapshotCorrupt));
+    assert_eq!(status.code, Some(RestoreFailure::SnapshotCorrupt));
     assert_eq!(
         status.started_at,
         Timestamp::from_millisecond(1_760_900_000_000).ok()

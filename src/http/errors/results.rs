@@ -2,17 +2,67 @@ use serde::{Deserialize, Serialize};
 
 use crate::http::errors::ErrorCode;
 
-/// Error codes returned by snapshot operations (application and database
-/// snapshots, plus the account-wide snapshot listing).
+/// Why one object failed inside a reply that succeeded: an entry of
+/// [`BlobDeleteResult::failed`](crate::types::BlobDeleteResult::failed) or
+/// a [`BlobUpdateResult`](crate::types::BlobUpdateResult).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 #[non_exhaustive]
-pub enum SnapshotErrorCode {
-    /// The snapshot request was accepted (HTTP 202) and is being
-    /// processed asynchronously.
-    SnapshotProcessing,
-    /// The cluster could not create the snapshot.
-    SnapshotFailed,
+pub enum BlobItemError {
+    /// `name` does not match the allowed pattern (1 to 128 characters:
+    /// letters, digits, `_`, `.` and `-`).
+    InvalidObjectName,
+    /// The specified object does not exist.
+    ObjectNotFound,
+    /// The delete operation was rejected or failed.
+    DeleteFailed,
+    /// Private storage is temporarily unavailable; retry.
+    PrivateStorageUnavailable,
+    /// Public storage is temporarily unavailable; retry.
+    PublicStorageUnavailable,
+    /// The API key lacks the scope this route requires (`blob:read` or
+    /// `blob:write`).
+    MissingScope,
+    /// The metadata is not an object of string values, or passes 5 keys or 512
+    /// bytes.
+    InvalidObjectMetadata,
+    /// In the `failed` list of a batch delete: another request is removing or
+    /// replacing that object. Retry.
+    ObjectBusy,
+    /// In the results of an update: the object could not be made private and
+    /// **is still public**. Retry.
+    VisibilityChangeFailed,
+    /// The update failed. Retry.
+    UpdateFailed,
+    /// A code returned by the API that this client does not recognise.
+    /// The inner [`ErrorCode`] preserves the raw wire string.
+    #[serde(untagged)]
+    Unknown(ErrorCode),
+}
+
+impl_service_error_code!(
+    BlobItemError,
+    [
+        "INVALID_OBJECT_NAME",
+        "OBJECT_NOT_FOUND",
+        "DELETE_FAILED",
+        "PRIVATE_STORAGE_UNAVAILABLE",
+        "PUBLIC_STORAGE_UNAVAILABLE",
+        "MISSING_SCOPE",
+        "INVALID_OBJECT_METADATA",
+        "OBJECT_BUSY",
+        "VISIBILITY_CHANGE_FAILED",
+        "UPDATE_FAILED",
+    ]
+);
+
+/// Why a snapshot restore failed, in
+/// [`RestoreStatus::code`](crate::types::RestoreStatus::code): the codes the
+/// restore routes of applications and databases answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[non_exhaustive]
+pub enum RestoreFailure {
     /// No snapshot exists at that ID and version for this resource.
     SnapshotNotFound,
     /// The cluster could not dispatch the restore.
@@ -44,23 +94,12 @@ pub enum SnapshotErrorCode {
     InvalidVersionId,
     /// `snapshotId` or `versionId` is missing.
     MissingParameters,
-    /// The `scope` query parameter is not `applications` or `databases`.
-    InvalidScope,
-    /// The plan's daily snapshot creation quota was reached (distinct from
-    /// `KEEP_CALM`).
-    DailySnapshotsLimitReached,
     /// Short-lived rate limit; retry after a few seconds.
     KeepCalm,
-    /// The endpoint requires a higher plan than the account currently has.
-    UpgradeRequired,
-    /// The resource owner could not be resolved.
-    UserNotFound,
     /// The application does not exist or is not owned by the caller.
     AppNotFound,
     /// The database does not exist or is not owned by the caller.
     DatabaseNotFound,
-    /// The API token in the `Authorization` header is invalid or revoked.
-    InvalidAccessToken,
     /// The account or API key request limit was reached, or the IP is
     /// temporarily blocked after repeated invalid keys.
     RateLimited,
@@ -100,12 +139,43 @@ pub enum SnapshotErrorCode {
     /// The database is being upgraded to a new version, and the request
     /// changed nothing. Try again in a few minutes.
     UpgradeInProgress,
-    /// The files add up to more than 10 GB, the most a snapshot holds.
-    SnapshotTooLarge,
     /// A code returned by the API that this client does not recognise.
     /// The inner [`ErrorCode`] preserves the raw wire string.
     #[serde(untagged)]
     Unknown(ErrorCode),
 }
 
-impl_service_error_code!(SnapshotErrorCode);
+impl_service_error_code!(
+    RestoreFailure,
+    [
+        "SNAPSHOT_NOT_FOUND",
+        "SNAPSHOT_RESTORE_FAILED",
+        "SNAPSHOT_RESTORE_PROCESSING",
+        "SNAPSHOT_IN_PROGRESS",
+        "RESTORE_IN_PROGRESS",
+        "SNAPSHOT_CORRUPT",
+        "RESTORE_INTERRUPTED",
+        "CONTAINER_NOT_FOUND",
+        "CLUSTER_MAINTENANCE_TRY_LATER",
+        "SNAPSHOT_DATABASE_MISMATCH",
+        "INVALID_SNAPSHOT_ID",
+        "INVALID_VERSION_ID",
+        "MISSING_PARAMETERS",
+        "KEEP_CALM",
+        "APP_NOT_FOUND",
+        "DATABASE_NOT_FOUND",
+        "RATE_LIMITED",
+        "MISSING_SCOPE",
+        "RESOURCE_NOT_ALLOWED",
+        "TWO_FACTOR_REQUIRED",
+        "DATABASE_UNAVAILABLE",
+        "ACCESS_DENIED",
+        "INTERNAL_SERVER_ERROR",
+        "PAYLOAD_TOO_LARGE",
+        "PERMISSION_DENIED",
+        "CONTAINER_TEMPORARILY_SUSPENDED",
+        "DAILY_RESTORES_LIMIT_REACHED",
+        "SNAPSHOTS_UNAVAILABLE",
+        "UPGRADE_IN_PROGRESS",
+    ]
+);

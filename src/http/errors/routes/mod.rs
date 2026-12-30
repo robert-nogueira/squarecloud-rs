@@ -58,7 +58,9 @@ pub use workspaces::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::http::errors::ServiceErrorCode;
+    use crate::http::errors::{
+        BlobItemError, ErrorCode, RestoreFailure, ServiceErrorCode,
+    };
 
     /// Every listed code parses into a named variant that serializes back
     /// to the same string, and none is listed twice. A code another enum
@@ -186,6 +188,8 @@ mod tests {
         every.extend_from_slice(DeleteWorkspacesError::CODES);
         every.extend_from_slice(GetWorkspaceError::CODES);
         every.extend_from_slice(DeleteWorkspacesLeaveError::CODES);
+        every.extend_from_slice(BlobItemError::CODES);
+        every.extend_from_slice(RestoreFailure::CODES);
 
         check::<GetAppDeploymentsError>(&every);
         check::<GetAppCurrentDeploymentError>(&every);
@@ -282,6 +286,8 @@ mod tests {
         check::<DeleteWorkspacesError>(&every);
         check::<GetWorkspaceError>(&every);
         check::<DeleteWorkspacesLeaveError>(&every);
+        check::<BlobItemError>(&every);
+        check::<RestoreFailure>(&every);
     }
 
     #[test]
@@ -290,5 +296,172 @@ mod tests {
         assert!(code.is_unknown());
         assert_eq!(code.erase().as_str(), "ENV_BUSY");
         assert!(code.is_retryable());
+    }
+
+    #[test]
+    fn retryable_codes_documented_per_method_are_classified() {
+        // start, restart, stop and delete
+        for code in [
+            PostAppStartError::RestoreInProgress,
+            PostAppStartError::KeepCalm,
+            PostAppStartError::RateLimited,
+            PostAppStartError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        for code in [
+            PostAppRestartError::RestoreInProgress,
+            PostAppRestartError::KeepCalm,
+            PostAppRestartError::RateLimited,
+            PostAppRestartError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        for code in [
+            PostAppStopError::RestoreInProgress,
+            PostAppStopError::KeepCalm,
+            PostAppStopError::RateLimited,
+            PostAppStopError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        for code in [
+            DeleteAppError::RestoreInProgress,
+            DeleteAppError::KeepCalm,
+            DeleteAppError::RateLimited,
+            DeleteAppError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        // upload_app and commit
+        for code in [
+            PostAppsError::UploadBusy,
+            PostAppsError::KeepCalm,
+            PostAppsError::RateLimited,
+            PostAppsError::DatabaseUnavailable,
+            PostAppsError::ClusterMaintenanceTryLater,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        for code in [
+            PostAppCommitError::UploadBusy,
+            PostAppCommitError::KeepCalm,
+            PostAppCommitError::RateLimited,
+            PostAppCommitError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        // upsert_envs, overwrite_envs and delete_envs
+        for code in [
+            PostAppEnvsError::EnvBusy,
+            PostAppEnvsError::ReadFailed,
+            PostAppEnvsError::WriteFailed,
+            PostAppEnvsError::RateLimited,
+            PostAppEnvsError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        for code in [
+            PutAppEnvsError::EnvBusy,
+            PutAppEnvsError::ReadFailed,
+            PutAppEnvsError::WriteFailed,
+            PutAppEnvsError::RateLimited,
+            PutAppEnvsError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+        for code in [
+            DeleteAppEnvsError::EnvBusy,
+            DeleteAppEnvsError::ReadFailed,
+            DeleteAppEnvsError::WriteFailed,
+            DeleteAppEnvsError::RateLimited,
+            DeleteAppEnvsError::DatabaseUnavailable,
+        ] {
+            assert!(code.is_retryable(), "{code:?}");
+        }
+    }
+
+    #[test]
+    fn state_and_failure_codes_documented_per_method_stay_definitive() {
+        for code in [
+            PostAppStartError::ActionFailed,
+            PostAppStartError::ContainerAlreadyStarted,
+            PostAppStartError::ContainerNotFound,
+        ] {
+            assert!(!code.is_retryable(), "{code:?}");
+        }
+        assert!(!PostAppRestartError::ActionFailed.is_retryable());
+        assert!(!PostAppStopError::ActionFailed.is_retryable());
+        assert!(!DeleteAppError::DeleteFailed.is_retryable());
+        assert!(!PostAppsError::UploadFailed.is_retryable());
+    }
+
+    #[test]
+    fn route_enums_classify_through_the_trait() {
+        assert!(PatchDatabaseError::RateLimited.is_rate_limited());
+        assert!(PostAppsError::UploadBusy.is_retryable());
+        assert!(!PostAppsError::UploadBusy.is_rate_limited());
+        assert!(!GetAppError::AppNotFound.is_retryable());
+    }
+
+    #[test]
+    fn unknown_variant_is_classified_by_its_wire_string() {
+        let code = GetAppEnvsError::Unknown("KEEP_CALM".into());
+        assert!(code.is_rate_limited());
+        assert!(code.is_retryable());
+    }
+
+    #[test]
+    fn retired_rate_limit_codes_fall_back_to_unknown() {
+        for code in ["RATE_LIMIT", "RATE_LIMIT_EXCEEDED"] {
+            assert!(GetAppError::from_wire(code.to_owned()).is_unknown());
+            assert!(
+                GetAppNetworkLogsError::from_wire(code.to_owned())
+                    .is_unknown()
+            );
+            assert!(PostObjectsError::from_wire(code.to_owned()).is_unknown());
+        }
+    }
+
+    #[test]
+    fn from_wire_parses_known_code_and_falls_back_to_unknown() {
+        let got = PostAppSnapshotsError::from_wire(
+            "DAILY_SNAPSHOTS_LIMIT_REACHED".to_owned(),
+        );
+        assert_eq!(got, PostAppSnapshotsError::DailySnapshotsLimitReached);
+        let got =
+            GetAppEnvsError::from_wire("APPLICATION_STOPPING".to_owned());
+        assert_eq!(
+            got,
+            GetAppEnvsError::Unknown("APPLICATION_STOPPING".into())
+        );
+    }
+
+    #[test]
+    fn erase_returns_the_wire_string_known_or_not() {
+        assert_eq!(
+            GetObjectsInfoError::ObjectNotFound.erase(),
+            ErrorCode::from("OBJECT_NOT_FOUND")
+        );
+        let code = GetObjectsInfoError::Unknown("APPLICATION_STOPPING".into());
+        assert_eq!(code.erase(), ErrorCode::from("APPLICATION_STOPPING"));
+    }
+
+    #[test]
+    fn route_code_roundtrips_through_serde() {
+        let json = serde_json::to_string(&PostAppEnvsError::TooManyEnvVars)
+            .expect("serializes");
+        assert_eq!(json, r#""TOO_MANY_ENV_VARS""#);
+        let back: PostAppEnvsError =
+            serde_json::from_str(&json).expect("deserializes");
+        assert_eq!(back, PostAppEnvsError::TooManyEnvVars);
+    }
+
+    #[test]
+    fn route_enum_compares_with_error_code_symmetrically() {
+        let erased = ErrorCode::from("TOO_MANY_ENV_VARS");
+        assert!(PostAppEnvsError::TooManyEnvVars == erased);
+        assert!(erased == PostAppEnvsError::TooManyEnvVars);
+        assert!(erased != PostAppEnvsError::EnvBusy);
     }
 }

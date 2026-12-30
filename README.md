@@ -61,17 +61,17 @@ Resource factories (`app`, `database`, `workspace`, `blob`) borrow the client an
 
 ## Error handling
 
-Every method returns `ApiError<C>`, where `C` is an error-code enum scoped to that group of routes: you only ever match codes your call can actually return. Codes the catalogue does not know yet are preserved in an `Unknown` variant with the raw wire string.
+Every method returns `ApiError<C>`, where `C` is the error-code enum of the route it calls, named after the route (`PostAppStartError` for `POST /apps/{app_id}/start`): you only ever match codes your call can actually return. Codes the catalogue does not know yet are preserved in an `Unknown` variant with the raw wire string.
 
 ```rust
-use squarecloud::{ApiError, Client, errors::AppErrorCode};
+use squarecloud::{ApiError, Client, errors::PostAppStartError};
 
 match client.app("application_id").start().await {
     Ok(_) => println!("app started"),
     Err(ApiError::Transport(e)) => eprintln!("request failed: {e}"),
     Err(ApiError::Service { code }) => match code {
-        AppErrorCode::AppNotFound => eprintln!("no such app"),
-        AppErrorCode::Unknown(raw) => eprintln!("uncatalogued code: {raw}"),
+        PostAppStartError::AppNotFound => eprintln!("no such app"),
+        PostAppStartError::Unknown(raw) => eprintln!("uncatalogued code: {raw}"),
         other => eprintln!("start rejected: {other:?}"),
     },
     Err(ApiError::Http { status, .. }) => eprintln!("HTTP {status} without an API code"),
@@ -81,20 +81,20 @@ match client.app("application_id").start().await {
 
 `Transport` covers a network failure, a success reply that does not decode into the expected type, or a request that could not be built. `Http` carries the status and body of an error reply that is not an API error envelope, such as the HTML page a proxy returns with a 502. `ApiError` is `#[non_exhaustive]`, hence the last arm. `ApiError::is_retryable()` tells whether sending the same request again can help.
 
-Functions that compose calls across domains can return the type-erased default `ApiError` and propagate everything with `?`; the erased code still compares against typed variants and strings:
+Functions that compose calls to several routes can return the type-erased default `ApiError` and propagate everything with `?`; the erased code still compares against typed variants and strings:
 
 ```rust
-use squarecloud::{ApiError, Client, errors::AppErrorCode};
+use squarecloud::{ApiError, Client};
 
 async fn ensure_running(client: &Client, id: &str) -> Result<(), ApiError> {
     let app = client.app(id);
-    app.list_envs().await?; // ApiError<EnvErrorCode>
-    app.start().await?;     // ApiError<AppErrorCode>
+    app.list_envs().await?; // ApiError<GetAppEnvsError>
+    app.start().await?;     // ApiError<PostAppStartError>
     Ok(())
 }
 ```
 
-The catalogue is kept in sync with the live OpenAPI spec by a contract test, so upstream code renames surface as test failures instead of silent `Unknown`s.
+The catalogue is kept in sync with the live OpenAPI spec by a contract test, in both directions: a code the spec documents for a route must be in that route's enum, and a code the enum lists must be documented for the route (or be one kept from an earlier version). Upstream renames surface as test failures instead of silent `Unknown`s. The Blob Storage enums follow its documentation, which the test cannot read.
 
 ## Dates and times
 

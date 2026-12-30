@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, time::Duration};
 use jiff::{Timestamp, civil::Date};
 use serde::{Deserialize, Serialize};
 
-use crate::errors::BlobErrorCode;
+use crate::errors::BlobItemError;
 
 /// Options for a blob upload request.
 ///
@@ -50,9 +50,10 @@ impl From<UploadOptions> for BlobUploadOptions {
     }
 }
 
-/// Options for [`BlobResource::upload_with`](crate::resources::BlobResource::upload_with)
-/// and for opening a chunked upload. Only what is set is sent; for the
-/// rest, the account's rule for the prefix or the API default applies.
+/// Options for
+/// [`BlobResource::upload_with`](crate::resources::BlobResource::upload_with)
+/// and for opening a chunked upload. Only what is set is sent; for the rest,
+/// the account's rule for the prefix or the API default applies.
 ///
 /// ```
 /// use squarecloud::types::{BlobExpiry, BlobUploadOptions};
@@ -117,7 +118,8 @@ impl BlobUploadOptions {
     }
 
     /// `false` refuses to replace an object with the same name and prefix
-    /// ([`BlobErrorCode::ObjectAlreadyExists`]). The API default is `true`.
+    /// ([`PostObjectsError::ObjectAlreadyExists`](crate::errors::PostObjectsError::ObjectAlreadyExists)).
+    /// The API default is `true`.
     #[must_use]
     pub fn overwrite(mut self, on: bool) -> Self {
         self.overwrite = Some(on);
@@ -163,9 +165,9 @@ impl BlobUploadOptions {
         self
     }
 
-    /// The SHA-256 of the file, as 64 lowercase hex characters. When it
-    /// does not match, nothing is stored
-    /// ([`BlobErrorCode::ChecksumMismatch`]).
+    /// The SHA-256 of the file, as 64 lowercase hex characters. When it does
+    /// not match, nothing is stored
+    /// ([`PostObjectsError::ChecksumMismatch`](crate::errors::PostObjectsError::ChecksumMismatch)).
     #[must_use]
     pub fn checksum_sha256(mut self, hex: impl Into<String>) -> Self {
         self.checksum_sha256 = Some(hex.into());
@@ -234,7 +236,7 @@ impl BlobDisposition {
 /// How long until a blob object is deleted automatically.
 ///
 /// The API accepts from 1 hour to 1825 days and answers
-/// [`BlobErrorCode::InvalidObjectExpire`](crate::errors::BlobErrorCode::InvalidObjectExpire)
+/// [`PostObjectsError::InvalidObjectExpire`](crate::errors::PostObjectsError::InvalidObjectExpire)
 /// outside that range; expiries under 7 days need the Enterprise plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -549,8 +551,8 @@ pub struct BlobDeleteResult {
 pub struct BlobDeleteFailure {
     /// The object id.
     pub id: String,
-    /// Why, such as [`BlobErrorCode::ObjectBusy`].
-    pub code: BlobErrorCode,
+    /// Why, such as [`BlobItemError::ObjectBusy`].
+    pub code: BlobItemError,
 }
 
 /// Everything Blob Storage knows about one object, from
@@ -719,7 +721,7 @@ pub struct BlobUpdateResult {
     pub ok: bool,
     /// Why the object failed, when `ok` is `false`.
     #[serde(default)]
-    pub code: Option<BlobErrorCode>,
+    pub code: Option<BlobItemError>,
     /// Whether the id changed.
     #[serde(default)]
     pub changed: bool,
@@ -824,8 +826,8 @@ impl BlobCopy {
         self
     }
 
-    /// Replaces an object already at the destination instead of failing
-    /// with [`BlobErrorCode::ObjectAlreadyExists`].
+    /// Replaces an object already at the destination instead of failing with
+    /// [`PostObjectsCopyError::ObjectAlreadyExists`](crate::errors::PostObjectsCopyError::ObjectAlreadyExists).
     #[must_use]
     pub fn overwrite(mut self) -> Self {
         self.overwrite = true;
@@ -918,7 +920,8 @@ pub struct BlobDownloadLink {
     pub content_type: String,
 }
 
-/// How [`BlobResource::upload_large`](crate::resources::BlobResource::upload_large)
+/// How
+/// [`BlobResource::upload_large`](crate::resources::BlobResource::upload_large)
 /// retries a step that failed for a passing reason (rate limit, storage
 /// briefly unavailable, a network error).
 ///
@@ -1267,7 +1270,8 @@ impl From<&BlobPrefixRule> for BlobRule {
 ///     .expires_in(300);
 /// ```
 ///
-/// [`BlobResource::create_upload_token`]: crate::resources::BlobResource::create_upload_token
+/// [`BlobResource::create_upload_token`]:
+/// crate::resources::BlobResource::create_upload_token
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[non_exhaustive]
 pub struct BlobUploadToken {
@@ -1307,7 +1311,7 @@ impl BlobUploadToken {
     }
 
     /// Pins the prefix; an upload with another one is refused with
-    /// [`BlobErrorCode::PrefixNotAllowed`](crate::errors::BlobErrorCode::PrefixNotAllowed).
+    /// [`PostObjectsError::PrefixNotAllowed`](crate::errors::PostObjectsError::PrefixNotAllowed).
     #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = Some(prefix.into());
@@ -1394,7 +1398,8 @@ impl BlobUploadToken {
 /// A token from [`BlobResource::create_upload_token`]. Its `Debug` output
 /// hides the token.
 ///
-/// [`BlobResource::create_upload_token`]: crate::resources::BlobResource::create_upload_token
+/// [`BlobResource::create_upload_token`]:
+/// crate::resources::BlobResource::create_upload_token
 #[derive(Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BlobUploadTokenCreated {
@@ -1432,7 +1437,8 @@ impl std::fmt::Debug for BlobUploadTokenCreated {
 ///     .max_downloads(5);
 /// ```
 ///
-/// [`BlobResource::create_share`]: crate::resources::BlobResource::create_share
+/// [`BlobResource::create_share`]:
+/// crate::resources::BlobResource::create_share
 #[derive(Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BlobShareOptions {
@@ -1528,8 +1534,8 @@ pub struct BlobShareInfo {
 
 /// The S3 key pair of the API key, from
 /// [`BlobResource::s3_credentials`](crate::resources::BlobResource::s3_credentials),
-/// for aws-cli, boto3, rclone and the AWS SDKs. Its `Debug` output hides
-/// the secret.
+/// for aws-cli, boto3, rclone and the AWS SDKs. Its `Debug` output hides the
+/// secret.
 #[derive(Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BlobS3Credentials {

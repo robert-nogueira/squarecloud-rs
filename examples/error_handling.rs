@@ -1,7 +1,4 @@
-use squarecloud::{
-    ApiError, Client,
-    errors::{AppErrorCode, PostAppStartError},
-};
+use squarecloud::{ApiError, Client, errors::PostAppStartError};
 
 async fn ensure_running(
     client: &Client,
@@ -46,7 +43,7 @@ async fn main() {
     if let Err(ApiError::Service { code }) =
         ensure_running(&client, &app_id).await
     {
-        if code == AppErrorCode::AppNotFound {
+        if code == PostAppStartError::AppNotFound {
             eprintln!("composed flow failed: app is gone");
         } else {
             eprintln!("composed flow failed with code {code}");

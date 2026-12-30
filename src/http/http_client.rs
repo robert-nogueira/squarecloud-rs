@@ -132,12 +132,12 @@ impl<T> ApiResponse<T> {
 #[cfg(test)]
 mod tests {
     use super::ApiResponse;
-    use crate::http::errors::{ApiError, AppErrorCode};
+    use crate::http::errors::{ApiError, GetAppError};
 
     #[test]
     fn into_result_t_success_returns_inner_value() {
         let resp: ApiResponse<u32> = ApiResponse::Success { response: 42 };
-        assert_eq!(resp.into_result_t::<AppErrorCode>().unwrap(), 42);
+        assert_eq!(resp.into_result_t::<GetAppError>().unwrap(), 42);
     }
 
     #[test]
@@ -146,9 +146,9 @@ mod tests {
             code: "APP_NOT_FOUND".to_owned(),
         };
         assert!(matches!(
-            resp.into_result_t::<AppErrorCode>(),
+            resp.into_result_t::<GetAppError>(),
             Err(ApiError::Service {
-                code: AppErrorCode::AppNotFound
+                code: GetAppError::AppNotFound
             })
         ));
     }
@@ -162,7 +162,7 @@ mod tests {
         ] {
             let resp: ApiResponse<super::NoData> =
                 serde_json::from_str(body).expect(body);
-            assert!(resp.into_result_t::<AppErrorCode>().is_ok(), "{body}");
+            assert!(resp.into_result_t::<GetAppError>().is_ok(), "{body}");
         }
     }
 
@@ -246,9 +246,9 @@ mod tests {
             code: "RATE_LIMITED".to_owned(),
         };
         assert!(matches!(
-            resp.into_result_t::<AppErrorCode>(),
+            resp.into_result_t::<GetAppError>(),
             Err(ApiError::Service {
-                code: AppErrorCode::RateLimited
+                code: GetAppError::RateLimited
             })
         ));
     }

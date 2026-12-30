@@ -1,7 +1,7 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::http::errors::SnapshotErrorCode;
+use crate::http::errors::RestoreFailure;
 
 /// Filters the resource type returned by
 /// [`Client::all_snapshots`](crate::Client::all_snapshots).
@@ -119,7 +119,7 @@ pub struct RestoreStatus {
     pub step: Option<String>,
     /// Why the restore failed, when `state` is [`RestoreState::Error`].
     #[serde(default)]
-    pub code: Option<SnapshotErrorCode>,
+    pub code: Option<RestoreFailure>,
     /// When the restore started.
     #[serde(
         default,

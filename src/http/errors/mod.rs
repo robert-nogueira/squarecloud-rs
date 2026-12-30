@@ -1,19 +1,21 @@
 //! Error types returned by API operations.
 //!
-//! Every API method returns [`ApiError<C>`], where `C` is the
-//! domain-scoped error code enum for that group of routes (one enum per
-//! domain, all listed in this module). Codes a domain enum does not
-//! recognise are preserved in its `Unknown` variant as a raw
-//! [`ErrorCode`].
+//! Every API method returns [`ApiError<C>`], where `C` is the error code
+//! enum of the route it calls, named after the route ([`GetAppEnvsError`]
+//! for `GET /apps/{app_id}/envs`, [`PostObjectsError`] for a Blob upload).
+//! Each enum lists the codes its route is documented to answer; a code it
+//! does not recognise is preserved in its `Unknown` variant as a raw
+//! [`ErrorCode`]. A method that calls several routes returns an enum of
+//! its own with their codes combined, such as [`UploadLargeError`].
+//!
+//! [`BlobItemError`] and [`RestoreFailure`] are the codes that come inside
+//! a reply that succeeded, for one object or for a finished restore.
 
 /// Implements the sealed [`ServiceErrorCode`] machinery plus the
-/// `enum == ErrorCode` comparison for an error-code enum. A route enum
-/// also lists the wire codes of its variants, which the contract tests
-/// compare with the spec.
+/// `enum == ErrorCode` comparison for an error-code enum, which also
+/// lists the wire codes of its variants for the tests to compare with the
+/// spec.
 macro_rules! impl_service_error_code {
-    ($ty:ty) => {
-        impl_service_error_code!($ty, []);
-    };
     ($ty:ty, [$($code:literal),* $(,)?]) => {
         impl crate::http::errors::sealed::Sealed for $ty {}
         impl crate::http::errors::ServiceErrorCode for $ty {
@@ -32,16 +34,11 @@ macro_rules! impl_service_error_code {
 }
 
 mod code;
-mod domains;
+mod results;
 mod routes;
 
 pub use code::ErrorCode;
-pub use domains::{
-    AccountErrorCode, AppErrorCode, BlobErrorCode, DatabaseErrorCode,
-    DeployErrorCode, EnvErrorCode, FileErrorCode, MemberErrorCode,
-    NetworkErrorCode, ServiceStatusErrorCode, SnapshotErrorCode,
-    UploadErrorCode, WorkspaceErrorCode,
-};
+pub use results::{BlobItemError, RestoreFailure};
 pub use routes::{
     DeleteAppDeployGithubAppError, DeleteAppEnvsError, DeleteAppError,
     DeleteAppFileError, DeleteDatabaseError, DeleteObjectsChunkedError,
@@ -85,12 +82,12 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// Implemented by every domain-scoped error code enum.
+/// Implemented by every error code enum of this module.
 ///
 /// This trait is sealed: it cannot be implemented outside this crate.
 /// [`ErrorCode`] deliberately does **not** implement it: that exclusion
 /// is what allows the crate to provide a blanket conversion from any
-/// domain-scoped [`ApiError`] into `ApiError<ErrorCode>` without
+/// route's [`ApiError`] into `ApiError<ErrorCode>` without
 /// overlapping the standard library's identity `From` impl. Treat the
 /// absence of that impl as a semver commitment.
 pub trait ServiceErrorCode:
@@ -106,8 +103,7 @@ pub trait ServiceErrorCode:
     #[doc(hidden)]
     const NAME: &'static str;
 
-    /// The wire codes of the enum's variants, `Unknown` aside. Empty for
-    /// the domain enums.
+    /// The wire codes of the enum's variants, `Unknown` aside.
     #[doc(hidden)]
     const CODES: &'static [&'static str];
 
@@ -159,9 +155,10 @@ pub fn code_is_known<C: ServiceErrorCode>(code: &str) -> bool {
 /// An error returned by any API operation.
 ///
 /// Most methods on [`Client`](crate::Client) and on resource handles
-/// return `Result<_, ApiError<C>>`, where `C` is the domain-scoped error
-/// code enum for that group of routes (e.g. [`EnvErrorCode`] for
-/// environment variable operations). Match on this enum to distinguish
+/// return `Result<_, ApiError<C>>`, where `C` is the error code enum of
+/// the route they call (e.g. [`GetAppEnvsError`] for
+/// [`list_envs`](crate::resources::AppResource::list_envs)). Match on this
+/// enum to distinguish
 /// between a transport-level failure and a structured error from the
 /// SquareCloud API.
 ///
@@ -169,7 +166,7 @@ pub fn code_is_known<C: ServiceErrorCode>(code: &str) -> bool {
 /// a wildcard arm.
 ///
 /// The default type parameter is the type-erased [`ErrorCode`], so code
-/// that composes calls across domains can propagate everything as plain
+/// that composes calls to several routes can propagate everything as plain
 /// `ApiError` via `?` (see the `From` conversion).
 #[derive(Debug)]
 #[non_exhaustive]
@@ -299,7 +296,7 @@ impl<C: ServiceErrorCode> ApiError<C> {
 }
 
 impl ApiError<ErrorCode> {
-    /// Same as the domain-scoped `is_retryable`, for the type-erased
+    /// Same as the route-scoped `is_retryable`, for the type-erased
     /// error.
     pub fn is_retryable(&self) -> bool {
         match self {
@@ -352,8 +349,8 @@ mod tests {
     use std::error::Error;
 
     use super::{
-        ApiError, AppErrorCode, BlobErrorCode, CommitError, EnvErrorCode,
-        ErrorCode, PostAppCommitError, UploadErrorCode,
+        ApiError, CommitError, ErrorCode, GetAppEnvsError, GetAppError,
+        GetObjectsInfoError, PostAppCommitError, PostAppsError,
     };
 
     #[tokio::test]
@@ -382,7 +379,7 @@ mod tests {
     async fn connect_failure_is_retryable() {
         let reqwest_err = reqwest::get("http://0.0.0.0:1").await.unwrap_err();
         assert!(reqwest_err.is_connect());
-        let err: ApiError<AppErrorCode> = ApiError::Transport(reqwest_err);
+        let err: ApiError<GetAppError> = ApiError::Transport(reqwest_err);
         assert!(err.is_retryable());
         assert!(ApiError::<ErrorCode>::from(err).is_retryable());
     }
@@ -391,15 +388,15 @@ mod tests {
     async fn other_transport_failures_are_not_retryable() {
         let reqwest_err = reqwest::get("not a url").await.unwrap_err();
         assert!(!reqwest_err.is_connect());
-        let err: ApiError<AppErrorCode> = ApiError::Transport(reqwest_err);
+        let err: ApiError<GetAppError> = ApiError::Transport(reqwest_err);
         assert!(!err.is_retryable());
         assert!(!ApiError::<ErrorCode>::from(err).is_retryable());
     }
 
     #[test]
     fn service_error_is_retryable_by_its_code() {
-        let busy: ApiError<UploadErrorCode> = ApiError::Service {
-            code: UploadErrorCode::UploadBusy,
+        let busy: ApiError<PostAppsError> = ApiError::Service {
+            code: PostAppsError::UploadBusy,
         };
         let missing: ApiError = ApiError::Service {
             code: ErrorCode::from("APP_NOT_FOUND"),
@@ -443,7 +440,7 @@ mod tests {
 
     #[test]
     fn http_error_shows_status_and_retries_gateway_failures() {
-        let http = |status| -> ApiError<AppErrorCode> {
+        let http = |status| -> ApiError<GetAppError> {
             ApiError::Http {
                 status,
                 body: "<html>Bad Gateway</html>".into(),
@@ -475,8 +472,12 @@ mod tests {
 
     #[test]
     fn code_is_known_distinguishes_catalogued_from_unknown() {
-        assert!(super::code_is_known::<BlobErrorCode>("OBJECT_NOT_FOUND"));
-        assert!(!super::code_is_known::<BlobErrorCode>("SOME_FUTURE_CODE"));
+        assert!(super::code_is_known::<GetObjectsInfoError>(
+            "OBJECT_NOT_FOUND"
+        ));
+        assert!(!super::code_is_known::<GetObjectsInfoError>(
+            "SOME_FUTURE_CODE"
+        ));
     }
 
     /// The blanket `From<ApiError<C>>` must preserve a `Transport` error
@@ -486,7 +487,9 @@ mod tests {
     #[tokio::test]
     async fn blanket_from_preserves_transport_variant() {
         let reqwest_err = reqwest::get("http://0.0.0.0:1").await.unwrap_err();
-        fn blob_op(e: reqwest::Error) -> Result<(), ApiError<BlobErrorCode>> {
+        fn blob_op(
+            e: reqwest::Error,
+        ) -> Result<(), ApiError<GetObjectsInfoError>> {
             Err(ApiError::Transport(e))
         }
         fn composed(e: reqwest::Error) -> Result<(), ApiError> {
@@ -498,14 +501,14 @@ mod tests {
 
     #[test]
     fn question_mark_composes_across_domains() {
-        fn blob_op() -> Result<(), ApiError<BlobErrorCode>> {
+        fn blob_op() -> Result<(), ApiError<GetObjectsInfoError>> {
             Err(ApiError::Service {
-                code: BlobErrorCode::ObjectNotFound,
+                code: GetObjectsInfoError::ObjectNotFound,
             })
         }
-        fn env_op() -> Result<(), ApiError<EnvErrorCode>> {
+        fn env_op() -> Result<(), ApiError<GetAppEnvsError>> {
             Err(ApiError::Service {
-                code: EnvErrorCode::Unknown("APPLICATION_STOPPING".into()),
+                code: GetAppEnvsError::Unknown("APPLICATION_STOPPING".into()),
             })
         }
         fn composed(pick_blob: bool) -> Result<(), ApiError> {
@@ -518,7 +521,7 @@ mod tests {
         }
         match composed(true) {
             Err(ApiError::Service { code }) => {
-                assert!(code == BlobErrorCode::ObjectNotFound);
+                assert!(code == GetObjectsInfoError::ObjectNotFound);
                 assert!(code == "OBJECT_NOT_FOUND");
             }
             other => panic!("expected service error, got {other:?}"),

@@ -83,7 +83,7 @@ pub(crate) fn url_of<E: Endpoint>(endpoint: &E, base_url: &str) -> String {
 
 /// A (method, path-template) pair used by contract tests to verify that an
 /// implemented endpoint exists in the live OpenAPI spec, plus the
-/// error-code domain the route belongs to.
+/// route's error-code enum.
 ///
 /// Only available with the internal `__test-utils` feature; not part of
 /// the public API.
@@ -96,9 +96,9 @@ pub struct EndpointSpec {
     /// e.g. `/apps/{app_id}/envs`).
     pub path: &'static str,
     /// Name of the error-code enum the route answers with.
-    pub domain: &'static str,
+    pub error: &'static str,
     /// Returns `true` when the given wire code is catalogued in this
-    /// route's domain enum (see
+    /// route's error enum (see
     /// [`code_is_known`](crate::errors::code_is_known)).
     pub known_code: fn(&str) -> bool,
     /// The wire codes the route's error enum lists, compared with the
@@ -113,7 +113,7 @@ impl EndpointSpec {
         Self {
             method: E::METHOD,
             path: E::PATH,
-            domain: <E::Error as ServiceErrorCode>::NAME,
+            error: <E::Error as ServiceErrorCode>::NAME,
             known_code: crate::errors::code_is_known::<E::Error>,
             codes: <E::Error as ServiceErrorCode>::CODES,
         }
